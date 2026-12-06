@@ -418,50 +418,6 @@ body {
   font-size: 11px;
 }
 
-.date-input-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.date-input-row input[type="date"] {
-  flex: 1;
-  min-width: 0;
-}
-
-.btn-clear-date,
-.btn-today-date {
-  padding: 8px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 6px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-surface-2);
-  color: var(--text-muted);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: var(--transition-fast);
-}
-
-.btn-clear-date:hover {
-  background: rgba(239, 68, 68, 0.15);
-  color: var(--accent-red);
-  border-color: rgba(239, 68, 68, 0.4);
-}
-
-.btn-today-date:hover {
-  background: rgba(56, 189, 248, 0.15);
-  color: var(--accent-sky);
-  border-color: rgba(56, 189, 248, 0.4);
-}
-
-.hint-date-omit {
-  color: #f59e0b;
-  font-style: italic;
-  font-size: 11px;
-  margin-left: 4px;
-}
-
 .field-help-text {
   font-size: 11px;
   color: var(--text-muted);
@@ -1405,8 +1361,9 @@ details[open] .chevron {
 
 /* 4. LINE ITEMS TABLE */
 .table-section {
-  padding: 4px 38px 14px 38px;
-  flex-grow: 1;
+  padding: 4px 38px 10px 38px;
+  flex-grow: 0;
+  flex-shrink: 0;
 }
 
 .items-table {
@@ -1551,12 +1508,13 @@ details[open] .chevron {
 
 /* 5. INVOICE BOTTOM SECTION (TOTALS & BANK) */
 .invoice-bottom-section {
-  padding: 6px 38px 12px 38px;
+  padding: 6px 38px 10px 38px;
   display: grid;
   grid-template-columns: 1.3fr 1fr;
   gap: 26px;
-  align-items: start;
-  flex-shrink: 0;
+  align-items: stretch;
+  flex-grow: 1;
+  min-height: 0;
 }
 
 /* Left: Words and Bank Details */
@@ -1706,7 +1664,7 @@ details[open] .chevron {
   justify-content: space-between;
   align-items: center;
   box-shadow: 0 3px 8px rgba(2, 132, 199, 0.25);
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .grand-total-label {
@@ -1725,11 +1683,12 @@ details[open] .chevron {
 
 .signatory-box {
   text-align: center;
-  margin-top: 6px;
+  margin-top: auto;
+  padding-top: 10px;
 }
 
 .signatory-space {
-  height: 42px;
+  height: 36px;
 }
 
 .signatory-label {
