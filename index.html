@@ -429,6 +429,7 @@
   <!-- Toast Notification Container -->
   <div id="appToast" class="app-toast"></div>
 
+<<<<<<< HEAD
   <!-- PDF.js Library & In-Memory Worker for Bulletproof Local PDF Parsing -->
   <script src="lib/pdf.min.js"></script>
   <script src="lib/pdf.worker.min.js"></script>
@@ -446,6 +447,18 @@
       } else {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
       }
+=======
+  <!-- PDF.js Library for Parsing Invoices from Local PDF Files -->
+  <script src="lib/pdf.min.js"></script>
+  <script>
+    if (!window.pdfjsLib) {
+      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"><\/script>');
+    }
+  </script>
+  <script>
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
     }
   </script>
 

@@ -948,7 +948,11 @@ function handleFiles(files) {
       }
     };
     reader.onerror = () => {
+<<<<<<< HEAD
       showToast('Could not read this PDF. Try saving it again as a standard PDF and re-uploading.', 'error');
+=======
+      showToast('Failed to read local PDF file.', 'error');
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
     };
     reader.readAsArrayBuffer(file);
     return;
@@ -986,6 +990,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     throw new Error('PDF parsing engine not initialized. Please ensure pdf.js is loaded.');
   }
 
+<<<<<<< HEAD
   // Configure worker options for fake in-memory worker (avoids CORS / file:// errors)
   try {
     if (window.pdfjsWorker) {
@@ -1011,6 +1016,10 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     const retryTask = window.pdfjsLib.getDocument(new Uint8Array(arrayBuffer));
     doc = await retryTask.promise;
   }
+=======
+  const loadingTask = window.pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
+  const doc = await loadingTask.promise;
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
 
   const allLines = [];
 
@@ -1041,10 +1050,13 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     if (currentLine.length > 0) allLines.push(currentLine);
   }
 
+<<<<<<< HEAD
   if (!allLines.length) {
     throw new Error('This PDF has no selectable text. Scanned or image-only PDFs cannot be imported for editing; use a text-based invoice PDF or JSON/CSV file.');
   }
 
+=======
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
   let docType = 'INVOICE';
   let invoiceNo = '';
   let invoiceDate = '';
@@ -1055,14 +1067,20 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   let supplyState = 'Tamil Nadu';
   let gstMode = 'without-gst';
   const items = [];
+<<<<<<< HEAD
   const extractedTerms = [];
+=======
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
 
   const lineStrings = allLines.map(l => l.join(' '));
 
   let inClientSection = false;
   let clientLinesRead = 0;
   let inTableSection = false;
+<<<<<<< HEAD
   let inTermsSection = false;
+=======
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
 
   for (let idx = 0; idx < lineStrings.length; idx++) {
     const line = lineStrings[idx];
@@ -1135,6 +1153,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
       inTableSection = false;
     }
 
+<<<<<<< HEAD
     // Terms & Conditions Detection in PDF
     if (upper.includes('TERMS & CONDITIONS') || upper.includes('TERMS AND CONDITIONS')) {
       inTermsSection = true;
@@ -1179,6 +1198,17 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     if (standAloneHsn && items.length > 0 && !items[items.length - 1].hsnCode) {
       items[items.length - 1].hsnCode = standAloneHsn[1];
       continue;
+=======
+    // 7. Table Line Items Extraction
+    const itemMatch = line.match(/^(\d+)\s+(.+?)\s+(\d+(?:\.\d+)?)\s+([\d,]+(?:\.\d{2})?)\s+([\d,]+(?:\.\d{2})?)$/);
+    if (itemMatch) {
+      items.push({
+        id: 'item-' + Date.now() + '-' + itemMatch[1],
+        description: itemMatch[2].trim(),
+        qty: parseFloat(itemMatch[3]) || 1,
+        rate: parseFloat(itemMatch[4].replace(/,/g, '')) || 0
+      });
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
     }
 
     // 8. GST Mode Detection
@@ -1193,6 +1223,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     }
   }
 
+<<<<<<< HEAD
   // Fallback line item extraction if strict regex found 0 items
   if (items.length === 0) {
     for (let line of lineStrings) {
@@ -1219,6 +1250,8 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     }
   }
 
+=======
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
   // Populate application state
   appState.docType = docType;
   if (invoiceNo) appState.invoiceNo = invoiceNo;
@@ -1230,11 +1263,14 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   if (supplyState) appState.supplyState = supplyState;
   appState.gstMode = gstMode;
 
+<<<<<<< HEAD
   if (extractedTerms.length > 0) {
     appState.terms = extractedTerms;
     appState.showTerms = true;
   }
 
+=======
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
   if (items.length > 0) {
     appState.items = items;
   }
@@ -1256,7 +1292,11 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     if (tabBtnPreview) tabBtnPreview.classList.remove('active');
   }
 
+<<<<<<< HEAD
   showToast(`Loaded "${appState.invoiceNo || 'Document'}" from PDF "${fileName}"! Ready to edit.`, 'success');
+=======
+  showToast(`Loaded ${items.length} items from PDF "${fileName}"! Ready to edit.`, 'success');
+>>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
 }
 
 /**
