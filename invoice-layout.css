@@ -1,0 +1,130 @@
+/* ==========================================================================
+   MITHRA AIR COOL - INVOICE GENERATOR COMPLETE DESIGN SYSTEM
+   Mobile-Optimized & Multi-Page A4 Engine
+   ========================================================================== */
+
+:root {
+  /* UI Theme Palette */
+  --bg-dark: #0b1120;
+  --bg-surface: #151f32;
+  --bg-card: #1e293b;
+  --bg-card-hover: #273549;
+  --border-color: #243247;
+  --border-focus: #38bdf8;
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent-cyan: #0096c7;
+  --accent-sky: #38bdf8;
+  --accent-blue: #0284c7;
+  --accent-navy: #023e8a;
+  --success: #10b981;
+  --danger: #ef4444;
+
+  /* Invoice Document Colors (Exact Match) */
+  --inv-header-start: #024b86;
+  --inv-header-mid: #0077b6;
+  --inv-header-end: #0096c7;
+  --inv-header-cyan: #00b4d8;
+  --inv-wave-cyan: #38bdf8;
+  --inv-table-header: #0096c7;
+  --inv-table-border: #38bdf8;
+  --inv-cell-border: #7dd3fc;
+  --inv-grand-total: #0284c7;
+  --inv-text-dark: #0f172a;
+  --inv-text-mid: #334155;
+  --inv-text-muted: #64748b;
+  --inv-supply-bg: #e0f2fe;
+  --inv-supply-text: #0284c7;
+  --inv-supply-border: #bae6fd;
+
+  --sidebar-width: 480px;
+  --transition-fast: 0.2s ease;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-dark);
+  color: var(--text-main);
+  min-height: 100vh;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+  Keep the main repository stylesheet unchanged at the application level.
+  The invoice layout overrides below are appended so the print/PDF format
+  can be positioned precisely without disrupting the editor UI.
+*/
+
+/* Invoice bottom and signature positioning */
+.invoice-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.invoice-bottom-section {
+  flex: 0 0 auto;
+  min-height: 220px;
+  margin-top: auto;
+  margin-bottom: 18px;
+  padding: 10px 38px 12px 38px;
+  align-items: flex-start;
+}
+
+.bottom-left {
+  gap: 8px;
+}
+
+.bank-details-box {
+  padding-top: 7px;
+}
+
+.terms-conditions-box {
+  margin-top: 4px;
+}
+
+.bottom-right {
+  min-height: 205px;
+}
+
+.signatory-box {
+  min-height: 92px;
+  margin-top: 18px;
+  padding-top: 8px;
+}
+
+.signatory-space {
+  height: 58px;
+}
+
+.invoice-footer {
+  margin-top: 0;
+  padding-top: 6px;
+  padding-bottom: 12px;
+}
+
+/* Print: reserve a stable gap between totals/signature and footer */
+@media print {
+  .invoice-bottom-section {
+    min-height: 235px;
+    margin-bottom: 14px;
+  }
+
+  .signatory-box {
+    min-height: 105px;
+  }
+
+  .signatory-space {
+    height: 68px;
+  }
+
+  .invoice-footer {
+    page-break-inside: avoid;
+  }
+}
