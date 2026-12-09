@@ -2095,8 +2095,26 @@ function loadState() {
     const saved = localStorage.getItem('mithra_invoice_app_state');
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (parsed && parsed.items && parsed.items.length > 0) {
-        appState = parsed;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const defaults = JSON.parse(JSON.stringify(SAMPLE_DATA));
+        const savedCompany = parsed.company && typeof parsed.company === 'object' && !Array.isArray(parsed.company)
+          ? parsed.company
+          : {};
+        const savedItems = Array.isArray(parsed.items) ? parsed.items : defaults.items;
+        appState = {
+          ...defaults,
+          ...parsed,
+          company: { ...defaults.company, ...savedCompany },
+          items: savedItems.filter(item => item && typeof item === 'object').map((item, index) => ({
+            ...item,
+            id: item.id || `item-${index + 1}`,
+            description: item.description == null ? '' : String(item.description),
+            hsnCode: item.hsnCode == null ? '' : String(item.hsnCode),
+            qty: Number.isFinite(Number(item.qty)) ? Number(item.qty) : 1,
+            rate: Number.isFinite(Number(item.rate)) ? Number(item.rate) : 0
+          })),
+          terms: Array.isArray(parsed.terms) ? parsed.terms.map(term => String(term)) : defaults.terms
+        };
       }
     }
     // Backward compatibility fallbacks
@@ -2149,11 +2167,16 @@ function loadMacBookingFromUrl() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  loadState();
-  loadMacBookingFromUrl();
-  bindFormInputs();
-  syncFormValues();
-  renderEditorItems();
-  updatePreview();
-  if (new URLSearchParams(window.location.search).get('macInvoice') === '1') saveState();
+  try {
+    loadState();
+    loadMacBookingFromUrl();
+    bindFormInputs();
+    syncFormValues();
+    renderEditorItems();
+    updatePreview();
+    if (new URLSearchParams(window.location.search).get('macInvoice') === '1') saveState();
+  } catch (err) {
+    console.error('Invoice app initialization failed:', err);
+    showToast(`The invoice app could not start: ${err.message || 'Check the browser console for details.'}`, 'error');
+  }
 });
