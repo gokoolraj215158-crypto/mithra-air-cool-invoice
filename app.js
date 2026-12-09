@@ -413,7 +413,7 @@ function updateRowAmountDisplay(card, item) {
 }
 
 // Generate the HTML for an A4 invoice page
-function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, grandTotal, cgstAmount, sgstAmount, igstAmount, words) {
+function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, grandTotal, cgstAmount, sgstAmount, igstAmount, words, options = {}) {
   const isFirstPage = (pageIndex === 0);
   const isCompact = (appState.layoutDensity === 'compact');
 
@@ -573,7 +573,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
     `;
   });
 
-  const tableHtml = `
+  const tableHtml = options.summaryOnly ? '' : `
     <section class="table-section">
       <table class="items-table">
         <thead>
@@ -669,6 +669,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
           </div>
 
           ${(() => {
+            if (options.omitTerms) return '';
             if (appState.showTerms === false || !Array.isArray(appState.terms)) return '';
             const validTerms = appState.terms.map(t => t.trim()).filter(Boolean);
             if (validTerms.length === 0) return '';
@@ -756,11 +757,72 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
   `;
 
   return `
-    <div class="invoice-page ${isCompact ? 'compact-mode' : ''}" id="page-${pageIndex + 1}">
+    <div class="invoice-page ${isCompact ? 'compact-mode' : ''} ${isLastPage ? 'has-bottom-section' : ''} ${options.summaryOnly ? 'summary-only-page' : ''}" id="page-${pageIndex + 1}">
       ${headerHtml}
       ${tableHtml}
       ${bottomHtml}
       ${footerHtml}
+    </div>
+  `;
+}
+
+function estimateTermsLines(terms) {
+  return terms.reduce((sum, term) => sum + Math.max(1, Math.ceil(String(term).length / 78)), 0);
+}
+
+function paginateTerms(terms, maxLinesPerPage = 30) {
+  const pages = [];
+  let currentPage = [];
+  let currentLines = 0;
+  terms.forEach((term) => {
+    const lines = Math.max(1, Math.ceil(String(term).length / 78));
+    if (currentPage.length && currentLines + lines > maxLinesPerPage) {
+      pages.push(currentPage);
+      currentPage = [];
+      currentLines = 0;
+    }
+    currentPage.push(term);
+    currentLines += lines;
+  });
+  if (currentPage.length) pages.push(currentPage);
+  return pages;
+}
+
+function buildTermsContinuationPage(pageIndex, totalPages, terms) {
+  const docTitle = appState.docType || 'INVOICE';
+  const docName = docTitle === 'INVOICE' ? 'Invoice' : (docTitle === 'QUOTE' ? 'Quote' : 'Quotation');
+  return `
+    <div class="invoice-page terms-continuation-page" id="page-${pageIndex + 1}">
+      <header class="continuation-header">
+        <div class="continuation-brand">
+          <h3>${escapeHtml(appState.company.name)}</h3>
+          <span class="continuation-badge-text">${escapeHtml(docTitle)} Terms &amp; Conditions</span>
+        </div>
+        <div class="continuation-meta">
+          <span>${escapeHtml(docName)} No: <strong>${escapeHtml(appState.invoiceNo)}</strong></span>
+          <span>Page <strong>${pageIndex + 1} of ${totalPages}</strong></span>
+        </div>
+      </header>
+      <main class="terms-sheet-body">
+        <section class="terms-conditions-box terms-full-page-box">
+          <div class="terms-header"><span>TERMS &amp; CONDITIONS</span></div>
+          <ol class="terms-list">
+            ${terms.map(term => `<li>${escapeHtml(term)}</li>`).join('')}
+          </ol>
+        </section>
+      </main>
+      <footer class="invoice-footer">
+        <div class="footer-divider"></div>
+        <div class="footer-contacts">
+          <span>${escapeHtml(appState.company.phone)}</span>
+          <span>${escapeHtml(appState.company.email)}</span>
+          <span>Thiruvallur, Tamil Nadu</span>
+        </div>
+        <div class="footer-bottom-row">
+          <div class="footer-thankyou"><p>Thank you for your business</p><div class="thankyou-accent-bar"></div></div>
+          <div class="page-indicator-badge">Page ${pageIndex + 1} of ${totalPages}</div>
+        </div>
+      </footer>
     </div>
   `;
 }
@@ -800,7 +862,22 @@ function updatePreview() {
 
   // 2. Perform Dynamic Multi-Page Pagination
   const isCompact = (appState.layoutDensity === 'compact');
-  const pages = paginateItems(appState.items, isCompact);
+  const itemPages = paginateItems(appState.items, isCompact);
+  const terms = appState.showTerms !== false && Array.isArray(appState.terms)
+    ? appState.terms.map(term => String(term).trim()).filter(Boolean)
+    : [];
+  const termsLines = estimateTermsLines(terms);
+  const termsPages = termsLines > 34 ? paginateTerms(terms) : [];
+  const finalItemCount = itemPages.length ? itemPages[itemPages.length - 1].length : 0;
+  const finalPageHeaderHeight = itemPages.length <= 1 ? 210 : 78;
+  const estimatedFinalPageHeight = finalPageHeaderHeight + 110 + 50 + finalItemCount * (isCompact ? 34 : 43) + 270 + (termsPages.length ? 0 : termsLines * 15);
+  const moveSummaryToNewPage = termsPages.length > 0 || estimatedFinalPageHeight > 1080;
+  const pages = [...itemPages];
+  if (moveSummaryToNewPage) {
+    if (!appState.items.length) pages.pop();
+    termsPages.forEach(pageTerms => pages.push({ termsContinuation: pageTerms }));
+    pages.push([]);
+  }
   const totalPages = pages.length;
 
   // Update Page Count Tag
@@ -813,8 +890,13 @@ function updatePreview() {
   const container = document.getElementById('invoicePagesContainer');
   let fullPagesHtml = '';
 
-  pages.forEach((pageItems, pageIndex) => {
+  pages.forEach((pageEntry, pageIndex) => {
     const isLastPage = (pageIndex === totalPages - 1);
+    if (pageEntry && !Array.isArray(pageEntry) && pageEntry.termsContinuation) {
+      fullPagesHtml += buildTermsContinuationPage(pageIndex, totalPages, pageEntry.termsContinuation);
+      return;
+    }
+    const pageItems = pageEntry || [];
     fullPagesHtml += buildPageHtml(
       pageIndex,
       totalPages,
@@ -825,7 +907,11 @@ function updatePreview() {
       cgstAmount,
       sgstAmount,
       igstAmount,
-      words
+      words,
+      {
+        summaryOnly: moveSummaryToNewPage && isLastPage,
+        omitTerms: termsPages.length > 0
+      }
     );
   });
 
@@ -930,31 +1016,45 @@ function showToast(message, type = 'info') {
 /**
  * Handles file reading for uploaded local file (.pdf, .json, .csv)
  */
+function openInvoiceFilePicker(input) {
+  if (!input) return;
+  try {
+    if (typeof input.showPicker === 'function') {
+      input.showPicker();
+      return;
+    }
+  } catch (err) {
+    // Fall back to click() for browsers that expose but restrict showPicker().
+  }
+  input.click();
+}
+
 function handleFiles(files) {
   if (!files || files.length === 0) return;
   const file = files[0];
   const lowerName = file.name.toLowerCase();
+  const fileType = String(file.type || '').toLowerCase();
 
   // 1. PDF File Upload
-  if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
+  if (lowerName.endsWith('.pdf') || fileType === 'application/pdf') {
     showToast(`Reading invoice PDF "${file.name}"...`, 'info');
-    const reader = new FileReader();
-    reader.onload = async (e) => {
+    const readPdf = async () => {
       try {
-        await loadInvoiceFromPdf(e.target.result, file.name);
+        const buffer = typeof file.arrayBuffer === 'function'
+          ? await file.arrayBuffer()
+          : await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = () => reject(new Error('The selected file could not be read.'));
+              reader.readAsArrayBuffer(file);
+            });
+        await loadInvoiceFromPdf(buffer, file.name);
       } catch (err) {
         console.error('PDF parsing error:', err);
-        showToast('Error reading invoice PDF: ' + err.message, 'error');
+        showToast('Error reading invoice PDF: ' + (err.message || 'Please try saving it again as a standard PDF.'), 'error');
       }
     };
-    reader.onerror = () => {
-<<<<<<< HEAD
-      showToast('Could not read this PDF. Try saving it again as a standard PDF and re-uploading.', 'error');
-=======
-      showToast('Failed to read local PDF file.', 'error');
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
-    };
-    reader.readAsArrayBuffer(file);
+    readPdf();
     return;
   }
 
@@ -990,14 +1090,9 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     throw new Error('PDF parsing engine not initialized. Please ensure pdf.js is loaded.');
   }
 
-<<<<<<< HEAD
-  // Configure worker options for fake in-memory worker (avoids CORS / file:// errors)
+  // Use the bundled PDF.js worker; retry in fake-worker mode for restrictive browsers.
   try {
-    if (window.pdfjsWorker) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = '';
-    } else if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
-    }
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./lib/pdf.worker.min.js', document.baseURI).href;
   } catch (wErr) {
     console.warn('Worker configuration note:', wErr);
   }
@@ -1007,19 +1102,19 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     const loadingTask = window.pdfjsLib.getDocument({
       data: new Uint8Array(arrayBuffer),
       useSystemFonts: true,
-      disableWorker: true,
       isEvalSupported: false
     });
     doc = await loadingTask.promise;
   } catch (docErr) {
     console.warn('PDF getDocument attempt 1 failed, retrying with raw buffer...', docErr);
-    const retryTask = window.pdfjsLib.getDocument(new Uint8Array(arrayBuffer));
+    const retryTask = window.pdfjsLib.getDocument({
+      data: new Uint8Array(arrayBuffer),
+      useSystemFonts: true,
+      disableWorker: true,
+      isEvalSupported: false
+    });
     doc = await retryTask.promise;
   }
-=======
-  const loadingTask = window.pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
-  const doc = await loadingTask.promise;
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
 
   const allLines = [];
 
@@ -1050,13 +1145,10 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     if (currentLine.length > 0) allLines.push(currentLine);
   }
 
-<<<<<<< HEAD
   if (!allLines.length) {
     throw new Error('This PDF has no selectable text. Scanned or image-only PDFs cannot be imported for editing; use a text-based invoice PDF or JSON/CSV file.');
   }
 
-=======
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
   let docType = 'INVOICE';
   let invoiceNo = '';
   let invoiceDate = '';
@@ -1067,20 +1159,14 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   let supplyState = 'Tamil Nadu';
   let gstMode = 'without-gst';
   const items = [];
-<<<<<<< HEAD
   const extractedTerms = [];
-=======
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
 
   const lineStrings = allLines.map(l => l.join(' '));
 
   let inClientSection = false;
   let clientLinesRead = 0;
   let inTableSection = false;
-<<<<<<< HEAD
   let inTermsSection = false;
-=======
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
 
   for (let idx = 0; idx < lineStrings.length; idx++) {
     const line = lineStrings[idx];
@@ -1153,7 +1239,6 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
       inTableSection = false;
     }
 
-<<<<<<< HEAD
     // Terms & Conditions Detection in PDF
     if (upper.includes('TERMS & CONDITIONS') || upper.includes('TERMS AND CONDITIONS')) {
       inTermsSection = true;
@@ -1198,17 +1283,6 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     if (standAloneHsn && items.length > 0 && !items[items.length - 1].hsnCode) {
       items[items.length - 1].hsnCode = standAloneHsn[1];
       continue;
-=======
-    // 7. Table Line Items Extraction
-    const itemMatch = line.match(/^(\d+)\s+(.+?)\s+(\d+(?:\.\d+)?)\s+([\d,]+(?:\.\d{2})?)\s+([\d,]+(?:\.\d{2})?)$/);
-    if (itemMatch) {
-      items.push({
-        id: 'item-' + Date.now() + '-' + itemMatch[1],
-        description: itemMatch[2].trim(),
-        qty: parseFloat(itemMatch[3]) || 1,
-        rate: parseFloat(itemMatch[4].replace(/,/g, '')) || 0
-      });
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
     }
 
     // 8. GST Mode Detection
@@ -1223,7 +1297,6 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     }
   }
 
-<<<<<<< HEAD
   // Fallback line item extraction if strict regex found 0 items
   if (items.length === 0) {
     for (let line of lineStrings) {
@@ -1250,8 +1323,6 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     }
   }
 
-=======
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
   // Populate application state
   appState.docType = docType;
   if (invoiceNo) appState.invoiceNo = invoiceNo;
@@ -1263,14 +1334,11 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   if (supplyState) appState.supplyState = supplyState;
   appState.gstMode = gstMode;
 
-<<<<<<< HEAD
   if (extractedTerms.length > 0) {
     appState.terms = extractedTerms;
     appState.showTerms = true;
   }
 
-=======
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
   if (items.length > 0) {
     appState.items = items;
   }
@@ -1292,11 +1360,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     if (tabBtnPreview) tabBtnPreview.classList.remove('active');
   }
 
-<<<<<<< HEAD
   showToast(`Loaded "${appState.invoiceNo || 'Document'}" from PDF "${fileName}"! Ready to edit.`, 'success');
-=======
-  showToast(`Loaded ${items.length} items from PDF "${fileName}"! Ready to edit.`, 'success');
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
 }
 
 /**
@@ -1806,18 +1870,18 @@ function bindFormInputs() {
   }
 
   if (btnUploadFile && fileUploadInput) {
-    btnUploadFile.addEventListener('click', () => fileUploadInput.click());
+    btnUploadFile.addEventListener('click', () => openInvoiceFilePicker(fileUploadInput));
   }
 
   if (btnUploadCardAction && fileUploadInput) {
     btnUploadCardAction.addEventListener('click', (e) => {
       e.stopPropagation();
-      fileUploadInput.click();
+      openInvoiceFilePicker(fileUploadInput);
     });
   }
 
   if (fileDropZone && fileUploadInput) {
-    fileDropZone.addEventListener('click', () => fileUploadInput.click());
+    fileDropZone.addEventListener('click', () => openInvoiceFilePicker(fileUploadInput));
 
     fileDropZone.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -2055,10 +2119,41 @@ function loadState() {
 // ==========================================================================
 // INITIALIZATION
 // ==========================================================================
+function loadMacBookingFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('macInvoice') !== '1') return;
+  const price = Number(params.get('price')) || 0;
+  const advance = Number(params.get('advance')) || 0;
+  const description = params.get('description') || 'Used AC';
+  const bookingId = params.get('bookingId') || '';
+  appState.docType = 'INVOICE';
+  appState.clientName = params.get('clientName') || '';
+  appState.clientAddress1 = params.get('clientAddress1') || '';
+  appState.clientAddress2 = params.get('clientAddress2') || '';
+  appState.supplyState = 'Tamil Nadu';
+  appState.gstMode = 'without-gst';
+  appState.items = [{
+    id: 'item-' + Date.now() + '-ac',
+    description,
+    hsnCode: params.get('hsn') || '8415',
+    qty: 1,
+    rate: price
+  }];
+  if (advance > 0) appState.items.push({
+    id: 'item-' + Date.now() + '-advance',
+    description: `Advance paid${bookingId ? ' - ' + bookingId : ''}`,
+    hsnCode: '',
+    qty: 1,
+    rate: -advance
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   loadState();
+  loadMacBookingFromUrl();
   bindFormInputs();
   syncFormValues();
   renderEditorItems();
   updatePreview();
+  if (new URLSearchParams(window.location.search).get('macInvoice') === '1') saveState();
 });

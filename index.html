@@ -90,7 +90,7 @@
             Sample
           </button>
         </div>
-        <input type="file" id="fileUploadInput" accept=".pdf,.json,.csv,application/pdf,application/json,text/csv,text/plain" style="display: none;">
+        <input type="file" id="fileUploadInput" class="file-upload-native" accept=".pdf,.json,.csv,application/pdf,application/json,text/csv,text/plain" aria-label="Choose an invoice or quote file to import">
       </div>
 
       <div class="sidebar-scrollable">
@@ -429,36 +429,17 @@
   <!-- Toast Notification Container -->
   <div id="appToast" class="app-toast"></div>
 
-<<<<<<< HEAD
-  <!-- PDF.js Library & In-Memory Worker for Bulletproof Local PDF Parsing -->
-  <script src="lib/pdf.min.js"></script>
-  <script src="lib/pdf.worker.min.js"></script>
-  <script>
-    if (!window.pdfjsLib) {
-      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"><\/script>');
-      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"><\/script>');
-    }
-  </script>
-  <script>
-    // Ensure in-memory fake worker or workerSrc is ready for local file:// and http:// origins
-    if (window.pdfjsLib) {
-      if (window.pdfjsWorker) {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = '';
-      } else {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
-      }
-=======
-  <!-- PDF.js Library for Parsing Invoices from Local PDF Files -->
-  <script src="lib/pdf.min.js"></script>
+  <!-- PDF.js and its matching local worker (no CDN required for PDF imports). -->
+  <script src="./lib/pdf.min.js"></script>
   <script>
     if (!window.pdfjsLib) {
       document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"><\/script>');
     }
   </script>
   <script>
+    // Point PDF.js at the bundled worker so it also works when offline or on mobile.
     if (window.pdfjsLib) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
->>>>>>> 74ebdeb (Add PDF invoice upload and parsing feature)
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./lib/pdf.worker.min.js', document.baseURI).href;
     }
   </script>
 

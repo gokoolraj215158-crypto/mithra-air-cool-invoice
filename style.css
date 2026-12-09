@@ -418,6 +418,50 @@ body {
   font-size: 11px;
 }
 
+.date-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-input-row input[type="date"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-clear-date,
+.btn-today-date {
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--transition-fast);
+}
+
+.btn-clear-date:hover {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--accent-red);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.btn-today-date:hover {
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--accent-sky);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.hint-date-omit {
+  color: #f59e0b;
+  font-style: italic;
+  font-size: 11px;
+  margin-left: 4px;
+}
+
 .field-help-text {
   font-size: 11px;
   color: var(--text-muted);
@@ -1096,6 +1140,20 @@ details[open] .chevron {
   display: none;
 }
 
+/* Keep the native file chooser available to mobile browsers and assistive tech. */
+.file-upload-native {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+
 
 /* ==========================================================================
    INVOICE PAGE (A4 SPECIFICATION: 210mm x 297mm -> 794px x 1123px)
@@ -1361,9 +1419,8 @@ details[open] .chevron {
 
 /* 4. LINE ITEMS TABLE */
 .table-section {
-  padding: 4px 38px 10px 38px;
-  flex-grow: 0;
-  flex-shrink: 0;
+  padding: 4px 38px 14px 38px;
+  flex: 0 0 auto;
 }
 
 .items-table {
@@ -1508,13 +1565,14 @@ details[open] .chevron {
 
 /* 5. INVOICE BOTTOM SECTION (TOTALS & BANK) */
 .invoice-bottom-section {
-  padding: 6px 38px 10px 38px;
+  padding: 6px 38px 18px 38px;
+  margin-top: auto;
+  margin-bottom: 0;
   display: grid;
-  grid-template-columns: 1.3fr 1fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(220px, 0.9fr);
   gap: 26px;
   align-items: stretch;
-  flex-grow: 1;
-  min-height: 0;
+  flex-shrink: 0;
 }
 
 /* Left: Words and Bank Details */
@@ -1621,10 +1679,33 @@ details[open] .chevron {
   margin-bottom: 0;
 }
 
+.terms-sheet-body {
+  flex: 1 1 auto;
+  padding: 28px 38px;
+}
+
+.terms-full-page-box {
+  margin: 0;
+  padding: 14px 18px;
+  background: #ffffff;
+}
+
+.terms-full-page-box .terms-list {
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.terms-full-page-box .terms-list li {
+  margin-bottom: 6px;
+  padding-left: 2px;
+  break-inside: avoid;
+}
+
 /* Right: Calculations and Grand Total */
 .bottom-right {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .calculations-box {
@@ -1664,7 +1745,7 @@ details[open] .chevron {
   justify-content: space-between;
   align-items: center;
   box-shadow: 0 3px 8px rgba(2, 132, 199, 0.25);
-  margin-bottom: 10px;
+  margin-bottom: 14px;
 }
 
 .grand-total-label {
@@ -1684,11 +1765,13 @@ details[open] .chevron {
 .signatory-box {
   text-align: center;
   margin-top: auto;
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
 .signatory-space {
-  height: 36px;
+  height: 54px;
+  margin: 0 12px 5px;
+  border-bottom: 1px solid #cbd5e1;
 }
 
 .signatory-label {
@@ -1704,6 +1787,10 @@ details[open] .chevron {
   padding: 8px 38px 16px 38px;
   margin-top: auto;
   flex-shrink: 0;
+}
+
+.invoice-page.has-bottom-section > .invoice-footer {
+  margin-top: 0;
 }
 
 .footer-divider {
