@@ -976,6 +976,9 @@ function updateDocLabels() {
   if (labelPoNumber) {
     labelPoNumber.textContent = isInv ? 'Customer PO Number' : 'Customer PO / Ref Number';
   }
+
+  const convertButton = document.getElementById('btnConvertQuoteToInvoice');
+  if (convertButton) convertButton.hidden = isInv;
 }
 
 function updateDateHint() {
@@ -1082,6 +1085,79 @@ function handleFiles(files) {
   reader.readAsText(file);
 }
 
+function extractClientDetails(lines) {
+  let inClientSection = false;
+  let expectingAddressValue = false;
+  let clientName = '';
+  let explicitAddress1 = '';
+  let explicitAddress2 = '';
+  const looseClientLines = [];
+  const looseAddressLines = [];
+
+  const addAddressLine = (value, lineNumber) => {
+    const clean = String(value || '').replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    if (lineNumber === '2') explicitAddress2 = [explicitAddress2, clean].filter(Boolean).join(', ');
+    else if (!explicitAddress1) explicitAddress1 = clean;
+    else explicitAddress2 = [explicitAddress2, clean].filter(Boolean).join(', ');
+  };
+
+  for (const rawLine of lines) {
+    const line = String(rawLine || '').replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+    const headerMatch = line.match(/(?:I\s*N\s*V\s*O\s*I\s*C\s*E|INVOICE|QUOTATION|QUOTE|BILL|SOLD|SHIP)\s*T\s*O|(?:CLIENT|CUSTOMER|BUYER)\s+(?:DETAILS|INFORMATION|INFO)|BILLING\s+DETAILS/i);
+    if (headerMatch) {
+      inClientSection = true;
+      const remainder = line.slice(headerMatch.index + headerMatch[0].length).replace(/^[\s:.-]+/, '').trim();
+      if (remainder) looseClientLines.push(remainder);
+      continue;
+    }
+    if (!inClientSection) continue;
+
+    if (/ITEM\s+DESCRIPTION|S\.?\s*NO\.?|TAX\s+INFORMATION|BANK\s+DETAILS|AMOUNT\s+IN\s+WORDS|SUB\s+TOTAL|GRAND\s+TOTAL|AUTHORIZED\s+SIGNATORY/i.test(line)) {
+      inClientSection = false;
+      expectingAddressValue = false;
+      continue;
+    }
+    if (/^(?:SUPPLY|STATE\s+CODE|GST(?:IN|\s*NO)?|INVOICE\s+NO|QUOTE\s+NO|QUOTATION\s+NO|DATE|CUSTOMER\s+PO|PO\s+NO)\b/i.test(line)) {
+      expectingAddressValue = false;
+      continue;
+    }
+
+    const addressMatch = line.match(/(?:CUSTOMER\s+|CLIENT\s+|BILLING\s+|DELIVERY\s+)?ADDRESS(?:\s*(?:LINE\s*)?([12]))?\s*[:#.-]\s*(.*)$/i);
+    if (addressMatch) {
+      const lineNumber = addressMatch[1] || '1';
+      if (addressMatch[2].trim()) addAddressLine(addressMatch[2], lineNumber);
+      else expectingAddressValue = true;
+      continue;
+    }
+
+    const nameMatch = line.match(/^(?:(?:CUSTOMER|CLIENT|BUYER)\s+)?NAME\s*[:#.-]\s*(.+)$/i);
+    if (nameMatch) {
+      clientName = nameMatch[1].trim();
+      continue;
+    }
+
+    if (/^(?:PHONE|MOBILE|TEL|EMAIL|GSTIN|GST\s*NO)\b/i.test(line) || /\b[\w.+-]+@[\w.-]+\.[A-Z]{2,}\b/i.test(line)) continue;
+    if (expectingAddressValue) {
+      addAddressLine(line);
+      expectingAddressValue = false;
+    } else {
+      looseClientLines.push(line);
+    }
+  }
+
+  const cleanedLooseLines = looseClientLines
+    .map(line => line.replace(/^(?:CUSTOMER|CLIENT|BUYER)\s*(?:NAME)?\s*[:#.-]\s*/i, '').trim())
+    .filter(Boolean);
+  if (!clientName && cleanedLooseLines.length) clientName = cleanedLooseLines.shift();
+  looseAddressLines.push(...cleanedLooseLines);
+
+  const clientAddress1 = explicitAddress1 || looseAddressLines.shift() || '';
+  const clientAddress2 = [explicitAddress2, ...looseAddressLines].filter(Boolean).join(', ');
+  return { clientName, clientAddress1, clientAddress2 };
+}
+
 /**
  * Parses and populates invoice/quote data from an uploaded PDF file
  */
@@ -1153,19 +1229,13 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   let invoiceNo = '';
   let invoiceDate = '';
   let poNumber = '';
-  let clientName = '';
-  let clientAddress1 = '';
-  let clientAddress2 = '';
   let supplyState = 'Tamil Nadu';
   let gstMode = 'without-gst';
   const items = [];
   const extractedTerms = [];
 
   const lineStrings = allLines.map(l => l.join(' '));
-
-  let inClientSection = false;
-  let clientLinesRead = 0;
-  let inTableSection = false;
+  const clientDetails = extractClientDetails(lineStrings);
   let inTermsSection = false;
 
   for (let idx = 0; idx < lineStrings.length; idx++) {
@@ -1202,31 +1272,9 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
       poNumber = (poMatch[1] || poMatch[0]).replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim();
     }
 
-    // 5. Client Section
-    if (upper.includes('INVOICE TO') || upper.includes('I N V O I C E T O') || upper.includes('QUOTE TO') || upper.includes('QUOTATION TO') || upper.includes('CLIENT DETAILS')) {
-      inClientSection = true;
-      clientLinesRead = 0;
-      continue;
-    }
-
-    if (inClientSection) {
-      if (upper.includes('SUPPLY') || line.includes('Supply:')) {
-        const sMatch = line.match(/Supply\s*:\s*([^|\n]+)/i);
-        if (sMatch) supplyState = sMatch[1].trim();
-      } else if (upper.includes('S.NO') || upper.includes('ITEM DESCRIPTION') || upper.includes('S . NO')) {
-        inClientSection = false;
-        inTableSection = true;
-      } else if (clientLinesRead === 0 && line.trim()) {
-        clientName = line.trim();
-        clientLinesRead++;
-      } else if (clientLinesRead === 1 && line.trim()) {
-        clientAddress1 = line.replace(/\s*,\s*/g, ',').replace(/\s*-\s*/g, '-').trim();
-        clientLinesRead++;
-      } else if (clientLinesRead === 2 && line.trim()) {
-        clientAddress2 = line.replace(/\s*,\s*/g, ',').replace(/\s*-\s*/g, '-').trim();
-        clientLinesRead++;
-      }
-    }
+    // Supply state may appear inside or outside the customer block.
+    const supplyMatch = line.match(/Supply\s*:\s*([^|\n]+)/i);
+    if (supplyMatch) supplyState = supplyMatch[1].trim();
 
     // 6. Table Header Detection
     if (upper.includes('ITEM DESCRIPTION') && (upper.includes('QTY') || upper.includes('RATE'))) {
@@ -1326,11 +1374,11 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   // Populate application state
   appState.docType = docType;
   if (invoiceNo) appState.invoiceNo = invoiceNo;
-  if (invoiceDate) appState.invoiceDate = invoiceDate;
+  appState.invoiceDate = invoiceDate;
   appState.poNumber = poNumber || '';
-  if (clientName) appState.clientName = clientName;
-  if (clientAddress1) appState.clientAddress1 = clientAddress1;
-  if (clientAddress2) appState.clientAddress2 = clientAddress2;
+  appState.clientName = clientDetails.clientName;
+  appState.clientAddress1 = clientDetails.clientAddress1;
+  appState.clientAddress2 = clientDetails.clientAddress2;
   if (supplyState) appState.supplyState = supplyState;
   appState.gstMode = gstMode;
 
@@ -1634,6 +1682,15 @@ function bindFormInputs() {
       saveState();
     });
   });
+
+  const btnConvertQuoteToInvoice = document.getElementById('btnConvertQuoteToInvoice');
+  if (btnConvertQuoteToInvoice) {
+    btnConvertQuoteToInvoice.addEventListener('click', () => {
+      const invoiceButton = document.querySelector('#docTypeSelector button[data-doctype="INVOICE"]');
+      if (invoiceButton) invoiceButton.click();
+      showToast('Converted to Invoice. Review the invoice number and date before downloading.', 'success');
+    });
+  }
 
   // Invoice / Document Meta
   const inputInvoiceNo = document.getElementById('inputInvoiceNo');
