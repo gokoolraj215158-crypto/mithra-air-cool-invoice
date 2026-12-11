@@ -1175,25 +1175,29 @@ function extractPdfTableItems(pdfItems) {
       if (existing) existing.items.push(item);
       else headerRows.push({ y: item.y, items: [item] });
     });
-    const tableHeader = headerRows.find(row => row.items.map(item => item.str).join(' ').toUpperCase().includes('ITEM DESCRIPTION'));
+    const tableHeader = headerRows.find(row => /ITEM\s+DESCRIPTION/.test(
+      row.items.map(item => item.str).join(' ').toUpperCase().replace(/\s+/g, ' ')
+    ));
     if (!tableHeader) continue;
 
     const findHeaderItem = (pattern) => pageItems.find(item => pattern.test(item.str.trim()));
-    const snoHeader = findHeaderItem(/^S\.?\s*NO\.?$/i);
+    const descriptionStart = Math.min(...tableHeader.items
+      .filter(item => /ITEM|DESCRIPTION/i.test(item.str))
+      .map(item => item.x));
+    const snoParts = tableHeader.items.filter(item => item.x < descriptionStart && /^(?:S|\.|NO)$/i.test(item.str.trim()));
     const qtyHeader = findHeaderItem(/^QTY$/i);
     const rateHeader = findHeaderItem(/^RATE/i);
     const amountHeader = findHeaderItem(/^AMOUNT/i);
-    if (!snoHeader || !qtyHeader || !rateHeader || !amountHeader) continue;
+    if (!snoParts.length || !qtyHeader || !rateHeader || !amountHeader) continue;
 
+    const snoLeft = Math.min(...snoParts.map(item => item.x));
+    const snoRight = Math.max(...snoParts.map(item => item.x + (item.width || 0)));
     const centers = {
-      sno: snoHeader.x + (snoHeader.width || 0) / 2,
+      sno: (snoLeft + snoRight) / 2,
       qty: qtyHeader.x + (qtyHeader.width || 0) / 2,
       rate: rateHeader.x + (rateHeader.width || 0) / 2,
       amount: amountHeader.x + (amountHeader.width || 0) / 2
     };
-    const descriptionStart = Math.min(...tableHeader.items
-      .filter(item => /ITEM|DESCRIPTION/i.test(item.str))
-      .map(item => item.x));
     const descriptionEnd = centers.qty - 18;
     const amountInWordsRow = headerRows.find(row => row.items.map(item => item.str).join(' ').toUpperCase().replace(/[^A-Z0-9]/g, '').includes('AMOUNTINWORDS'));
     const lowerTableY = amountInWordsRow ? amountInWordsRow.y : -Infinity;
@@ -1224,8 +1228,7 @@ function extractPdfTableItems(pdfItems) {
           && item.y < tableHeader.y - 5
           && (!Number.isFinite(lowerTableY) || item.y > lowerTableY + 5)
           && getNearestRow(item) === marker
-          && Math.abs(item.y - marker.y) <= 38)
-        .filter(item => !/^\d{1,3}$/.test(item.str.trim()));
+          && Math.abs(item.y - marker.y) <= 38);
       const descriptionRows = [];
       descriptionItems.sort((a, b) => b.y - a.y || a.x - b.x).forEach(item => {
         let row = descriptionRows.find(candidate => Math.abs(candidate.y - item.y) <= 3.5);
