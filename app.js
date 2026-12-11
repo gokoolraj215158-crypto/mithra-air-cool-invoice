@@ -1105,26 +1105,27 @@ function extractClientDetails(lines) {
   for (const rawLine of lines) {
     const line = String(rawLine || '').replace(/\s+/g, ' ').trim();
     if (!line) continue;
-    const headerMatch = line.match(/(?:I\s*N\s*V\s*O\s*I\s*C\s*E|INVOICE|QUOTATION|QUOTE|BILL|SOLD|SHIP)\s*T\s*O|(?:CLIENT|CUSTOMER|BUYER)\s+(?:DETAILS|INFORMATION|INFO)|BILLING\s+DETAILS/i);
+    const clientLine = line.replace(/\s+SUPPLY\s*:.+$/i, '').trim() || line;
+    const headerMatch = clientLine.match(/(?:I\s*N\s*V\s*O\s*I\s*C\s*E|INVOICE|Q\s*U\s*O\s*T\s*E(?:\s*A\s*T\s*I\s*O\s*N)?|QUOTATION|QUOTE|BILL|SOLD|SHIP)\s*T\s*O|(?:CLIENT|CUSTOMER|BUYER)\s+(?:DETAILS|INFORMATION|INFO)|BILLING\s+DETAILS/i);
     if (headerMatch) {
       inClientSection = true;
-      const remainder = line.slice(headerMatch.index + headerMatch[0].length).replace(/^[\s:.-]+/, '').trim();
+      const remainder = clientLine.slice(headerMatch.index + headerMatch[0].length).replace(/^[\s:.-]+/, '').trim();
       if (remainder) looseClientLines.push(remainder);
       continue;
     }
     if (!inClientSection) continue;
 
-    if (/ITEM\s+DESCRIPTION|S\.?\s*NO\.?|TAX\s+INFORMATION|BANK\s+DETAILS|AMOUNT\s+IN\s+WORDS|SUB\s+TOTAL|GRAND\s+TOTAL|AUTHORIZED\s+SIGNATORY/i.test(line)) {
+    if (/ITEM\s+DESCRIPTION|S\.?\s*NO\.?|TAX\s+INFORMATION|BANK\s+DETAILS|AMOUNT\s+IN\s+WORDS|SUB\s+TOTAL|GRAND\s+TOTAL|AUTHORIZED\s+SIGNATORY/i.test(clientLine)) {
       inClientSection = false;
       expectingAddressValue = false;
       continue;
     }
-    if (/^(?:SUPPLY|STATE\s+CODE|GST(?:IN|\s*NO)?|INVOICE\s+NO|QUOTE\s+NO|QUOTATION\s+NO|DATE|CUSTOMER\s+PO|PO\s+NO)\b/i.test(line)) {
+    if (/^(?:SUPPLY|STATE\s+CODE|GST(?:IN|\s*NO)?|INVOICE\s+NO|QUOTE\s+NO|QUOTATION\s+NO|DATE|CUSTOMER\s+PO|PO\s+NO)\b/i.test(clientLine)) {
       expectingAddressValue = false;
       continue;
     }
 
-    const addressMatch = line.match(/(?:CUSTOMER\s+|CLIENT\s+|BILLING\s+|DELIVERY\s+)?ADDRESS(?:\s*(?:LINE\s*)?([12]))?\s*[:#.-]\s*(.*)$/i);
+    const addressMatch = clientLine.match(/(?:CUSTOMER\s+|CLIENT\s+|BILLING\s+|DELIVERY\s+)?ADDRESS(?:\s*(?:LINE\s*)?([12]))?\s*[:#.-]\s*(.*)$/i);
     if (addressMatch) {
       const lineNumber = addressMatch[1] || '1';
       if (addressMatch[2].trim()) addAddressLine(addressMatch[2], lineNumber);
@@ -1132,18 +1133,18 @@ function extractClientDetails(lines) {
       continue;
     }
 
-    const nameMatch = line.match(/^(?:(?:CUSTOMER|CLIENT|BUYER)\s+)?NAME\s*[:#.-]\s*(.+)$/i);
+    const nameMatch = clientLine.match(/^(?:(?:CUSTOMER|CLIENT|BUYER)\s+)?NAME\s*[:#.-]\s*(.+)$/i);
     if (nameMatch) {
       clientName = nameMatch[1].trim();
       continue;
     }
 
-    if (/^(?:PHONE|MOBILE|TEL|EMAIL|GSTIN|GST\s*NO)\b/i.test(line) || /\b[\w.+-]+@[\w.-]+\.[A-Z]{2,}\b/i.test(line)) continue;
+    if (/^(?:PHONE|MOBILE|TEL|EMAIL|GSTIN|GST\s*NO|SUPPLY)\b/i.test(clientLine) || /\b[\w.+-]+@[\w.-]+\.[A-Z]{2,}\b/i.test(clientLine)) continue;
     if (expectingAddressValue) {
-      addAddressLine(line);
+      addAddressLine(clientLine);
       expectingAddressValue = false;
     } else {
-      looseClientLines.push(line);
+      looseClientLines.push(clientLine);
     }
   }
 
@@ -1156,6 +1157,110 @@ function extractClientDetails(lines) {
   const clientAddress1 = explicitAddress1 || looseAddressLines.shift() || '';
   const clientAddress2 = [explicitAddress2, ...looseAddressLines].filter(Boolean).join(', ');
   return { clientName, clientAddress1, clientAddress2 };
+}
+
+function extractPdfTableItems(pdfItems) {
+  const result = [];
+  const pageNumbers = [...new Set(pdfItems.map(item => item.pageNum))];
+  const parseNumber = (value) => {
+    const cleaned = String(value || '').replace(/[₹,\s]/g, '');
+    return /^\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : null;
+  };
+
+  for (const pageNum of pageNumbers) {
+    const pageItems = pdfItems.filter(item => item.pageNum === pageNum);
+    const headerRows = [];
+    pageItems.forEach(item => {
+      const existing = headerRows.find(row => Math.abs(row.y - item.y) <= 3.5);
+      if (existing) existing.items.push(item);
+      else headerRows.push({ y: item.y, items: [item] });
+    });
+    const tableHeader = headerRows.find(row => row.items.map(item => item.str).join(' ').toUpperCase().includes('ITEM DESCRIPTION'));
+    if (!tableHeader) continue;
+
+    const findHeaderItem = (pattern) => pageItems.find(item => pattern.test(item.str.trim()));
+    const snoHeader = findHeaderItem(/^S\.?\s*NO\.?$/i);
+    const qtyHeader = findHeaderItem(/^QTY$/i);
+    const rateHeader = findHeaderItem(/^RATE/i);
+    const amountHeader = findHeaderItem(/^AMOUNT/i);
+    if (!snoHeader || !qtyHeader || !rateHeader || !amountHeader) continue;
+
+    const centers = {
+      sno: snoHeader.x + (snoHeader.width || 0) / 2,
+      qty: qtyHeader.x + (qtyHeader.width || 0) / 2,
+      rate: rateHeader.x + (rateHeader.width || 0) / 2,
+      amount: amountHeader.x + (amountHeader.width || 0) / 2
+    };
+    const descriptionStart = Math.min(...tableHeader.items
+      .filter(item => /ITEM|DESCRIPTION/i.test(item.str))
+      .map(item => item.x));
+    const descriptionEnd = centers.qty - 18;
+    const amountInWordsRow = headerRows.find(row => row.items.map(item => item.str).join(' ').toUpperCase().replace(/[^A-Z0-9]/g, '').includes('AMOUNTINWORDS'));
+    const lowerTableY = amountInWordsRow ? amountInWordsRow.y : -Infinity;
+    const rowMarkers = pageItems
+      .filter(item => /^\d{1,3}$/.test(item.str.trim())
+        && item.x < descriptionStart
+        && Math.abs((item.x + (item.width || 0) / 2) - centers.sno) < 24
+        && item.y < tableHeader.y - 8
+        && (!Number.isFinite(lowerTableY) || item.y > lowerTableY + 8))
+      .map(item => ({ number: item.str.trim(), y: item.y, x: item.x }))
+      .sort((a, b) => b.y - a.y);
+
+    const parsedRows = rowMarkers.map((marker, index) => {
+      const getNearestRow = (item) => rowMarkers.reduce((best, row) =>
+        Math.abs(item.y - row.y) < Math.abs(item.y - best.y) ? row : best, rowMarkers[0]);
+      const numericValues = { qty: null, rate: null, amount: null };
+      pageItems.forEach(item => {
+        const value = parseNumber(item.str);
+        if (value === null || Math.abs(item.y - marker.y) > 5 || getNearestRow(item) !== marker) return;
+        const closestColumn = Object.keys(centers)
+          .filter(key => key !== 'sno')
+          .sort((a, b) => Math.abs(item.x - centers[a]) - Math.abs(item.x - centers[b]))[0];
+        if (closestColumn && Math.abs(item.x - centers[closestColumn]) < 38) numericValues[closestColumn] = value;
+      });
+
+      const descriptionItems = pageItems
+        .filter(item => item.x >= descriptionStart - 2 && item.x < descriptionEnd
+          && item.y < tableHeader.y - 5
+          && (!Number.isFinite(lowerTableY) || item.y > lowerTableY + 5)
+          && getNearestRow(item) === marker
+          && Math.abs(item.y - marker.y) <= 38)
+        .filter(item => !/^\d{1,3}$/.test(item.str.trim()));
+      const descriptionRows = [];
+      descriptionItems.sort((a, b) => b.y - a.y || a.x - b.x).forEach(item => {
+        let row = descriptionRows.find(candidate => Math.abs(candidate.y - item.y) <= 3.5);
+        if (!row) {
+          row = { y: item.y, x: item.x, parts: [] };
+          descriptionRows.push(row);
+        }
+        row.parts.push(item);
+      });
+      const description = descriptionRows
+        .sort((a, b) => b.y - a.y)
+        .map(row => row.parts.sort((a, b) => a.x - b.x).map(item => item.str.trim()).join(' '))
+        .join(' ')
+        .replace(/\s*HSN(?:\/SAC)?\s*[:.-]?\s*[A-Z0-9]+/ig, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const hsnText = pageItems
+        .filter(item => item.x >= descriptionStart - 2 && item.x < descriptionEnd
+          && Math.abs(item.y - marker.y) <= 38 && getNearestRow(item) === marker)
+        .map(item => item.str).join(' ');
+      const hsnMatch = hsnText.match(/HSN(?:\/SAC)?\s*[:.-]?\s*([A-Z0-9]+)/i);
+
+      if (!description || numericValues.qty === null || numericValues.rate === null || numericValues.amount === null) return null;
+      return {
+        id: `item-${Date.now()}-${pageNum}-${index + 1}`,
+        description,
+        hsnCode: hsnMatch ? hsnMatch[1] : '',
+        qty: numericValues.qty || 1,
+        rate: numericValues.rate
+      };
+    }).filter(Boolean);
+
+    result.push(...parsedRows);
+  }
+  return result;
 }
 
 /**
@@ -1193,6 +1298,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   }
 
   const allLines = [];
+  const pdfTextItems = [];
 
   for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
     const page = await doc.getPage(pageNum);
@@ -1206,6 +1312,16 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
         if (Math.abs(diffY) > 3.5) return diffY;
         return a.transform[4] - b.transform[4];
       });
+
+    sorted.forEach(item => {
+      pdfTextItems.push({
+        str: item.str.trim(),
+        x: item.transform[4],
+        y: item.transform[5],
+        width: item.width || 0,
+        pageNum
+      });
+    });
 
     let currentY = null;
     let currentLine = [];
@@ -1231,7 +1347,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   let poNumber = '';
   let supplyState = 'Tamil Nadu';
   let gstMode = 'without-gst';
-  const items = [];
+  let items = extractPdfTableItems(pdfTextItems);
   const extractedTerms = [];
 
   const lineStrings = allLines.map(l => l.join(' '));
@@ -1243,12 +1359,15 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     const upper = line.toUpperCase();
 
     // 1. Document Type (INVOICE, QUOTATION, QUOTE)
-    if (upper.includes('QUOTATION') && !upper.includes('DETAILS')) {
-      docType = 'QUOTATION';
-    } else if (upper.includes('QUOTE') && !upper.includes('DETAILS') && !upper.includes('QUOTATION')) {
-      docType = 'QUOTE';
-    } else if (upper.includes('INVOICE') && !upper.includes('DETAILS') && !upper.includes('TO')) {
-      docType = 'INVOICE';
+    const compactUpper = upper.replace(/[^A-Z0-9]/g, '');
+    if (idx < 20) {
+      if (/^(?:QUOTATION|QUOTATIONDETAILS|QUOTATIONNO)/.test(compactUpper)) {
+        docType = 'QUOTATION';
+      } else if (/^(?:QUOTE|QUOTEDETAILS|QUOTENO)/.test(compactUpper)) {
+        docType = 'QUOTE';
+      } else if (/^(?:INVOICE|INVOICEDETAILS|INVOICENO)/.test(compactUpper)) {
+        docType = 'INVOICE';
+      }
     }
 
     // 2. Document Number
@@ -1276,25 +1395,16 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     const supplyMatch = line.match(/Supply\s*:\s*([^|\n]+)/i);
     if (supplyMatch) supplyState = supplyMatch[1].trim();
 
-    // 6. Table Header Detection
-    if (upper.includes('ITEM DESCRIPTION') && (upper.includes('QTY') || upper.includes('RATE'))) {
-      inTableSection = true;
-      continue;
-    }
-
-    // Stop table when bottom section begins
-    if (upper.includes('AMOUNT IN WORDS') || upper.includes('SUB TOTAL') || upper.includes('BANK DETAILS') || upper.includes('GRAND TOTAL')) {
-      inTableSection = false;
-    }
-
     // Terms & Conditions Detection in PDF
-    if (upper.includes('TERMS & CONDITIONS') || upper.includes('TERMS AND CONDITIONS')) {
+    const compactTermsHeading = upper.replace(/[^A-Z0-9]/g, '');
+    if (compactTermsHeading.includes('TERMSCONDITIONS') || compactTermsHeading.includes('TERMSANDCONDITIONS')) {
       inTermsSection = true;
       continue;
     }
 
     if (inTermsSection) {
-      if (upper.includes('AUTHORIZED SIGNATORY') || upper.includes('BANK DETAILS') || line.includes('gmail.com') || upper.includes('THANK YOU')) {
+      const compactLine = upper.replace(/[^A-Z0-9]/g, '');
+      if (compactLine.includes('AUTHORIZEDSIGNATORY') || compactLine.includes('BANKDETAILS') || compactLine.includes('THANKYOU') || compactLine.includes('PAGE') || line.includes('@')) {
         inTermsSection = false;
       } else {
         const cleanTerm = line.replace(/^\d+[\.\)]\s*/, '').trim();
@@ -1306,7 +1416,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
 
     // 7. Table Line Items Extraction (Handles S.No, Description, HSN/SAC, Qty, Rate, Amount)
     const itemMatch = line.match(/^(\d+)\s+(.+?)\s+(\d+(?:\.\d+)?)\s+([\d,]+(?:\.\d{2})?)\s+([\d,]+(?:\.\d{2})?)$/);
-    if (itemMatch) {
+    if (items.length === 0 && itemMatch) {
       let rawDesc = itemMatch[2].trim();
       let hsn = '';
 
