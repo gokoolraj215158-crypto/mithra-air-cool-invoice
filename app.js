@@ -266,46 +266,6 @@ function escapeHtml(str) {
 // ==========================================================================
 // DYNAMIC MULTI-PAGE PAGINATION ENGINE
 // ==========================================================================
-function paginateItems(items, isCompact) {
-  // Page 1 capacity with full header & metadata:
-  // If all items fit on single page with bottom section:
-  const hasTerms = appState.showTerms !== false && Array.isArray(appState.terms) && appState.terms.some(t => t.trim());
-  const singlePageMax = isCompact ? 10 : (hasTerms ? 7 : 8);
-  if (items.length <= singlePageMax) {
-    return [items.map((item, idx) => ({ ...item, globalIndex: idx + 1 }))];
-  }
-
-  // Multi-page scenario:
-  // Page 1 has NO bottom section, so it comfortably holds 9 items (standard) or 12 items (compact)
-  const page1Capacity = isCompact ? 12 : 9;
-  // Continuation pages WITH bottom section can comfortably hold up to:
-  const contPageWithBottom = isCompact ? 12 : 10;
-  // Intermediate continuation pages WITHOUT bottom section can hold up to:
-  const contPageWithoutBottom = isCompact ? 18 : 15;
-
-  const pages = [];
-  const itemsWithIndex = items.map((item, idx) => ({ ...item, globalIndex: idx + 1 }));
-
-  // Page 1
-  pages.push(itemsWithIndex.slice(0, page1Capacity));
-  let remaining = itemsWithIndex.slice(page1Capacity);
-
-  // Subsequent pages
-  while (remaining.length > 0) {
-    if (remaining.length <= contPageWithBottom) {
-      // All remaining fit on this final page along with the bottom section
-      pages.push(remaining);
-      break;
-    } else {
-      // Fill this continuation page and continue to next
-      pages.push(remaining.slice(0, contPageWithoutBottom));
-      remaining = remaining.slice(contPageWithoutBottom);
-    }
-  }
-
-  return pages;
-}
-
 // ==========================================================================
 // RENDERING FUNCTIONS
 // ==========================================================================
@@ -589,7 +549,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
           ${rowsHtml}
         </tbody>
       </table>
-      ${!isLastPage ? `
+      ${!isLastPage && !options.showBottom ? `
         <div class="continuation-bar">
           <span>Continued on Page ${pageIndex + 2} &nbsp;▾</span>
         </div>
@@ -599,7 +559,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
 
   // 3. Bottom Totals, Bank Details & Signatory (Rendered ONLY on the Final Page)
   let bottomHtml = '';
-  if (isLastPage) {
+  if (isLastPage || options.showBottom) {
     let taxRowsHtml = '';
     if (appState.gstMode === 'with-gst') {
       taxRowsHtml = `
@@ -671,7 +631,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
           ${(() => {
             if (options.omitTerms) return '';
             if (appState.showTerms === false || !Array.isArray(appState.terms)) return '';
-            const validTerms = appState.terms.map(t => t.trim()).filter(Boolean);
+            const validTerms = (options.terms || appState.terms).map(t => String(t).trim()).filter(Boolean);
             if (validTerms.length === 0) return '';
             return `
               <div class="terms-conditions-box">
@@ -757,7 +717,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
   `;
 
   return `
-    <div class="invoice-page ${isCompact ? 'compact-mode' : ''} ${isLastPage ? 'has-bottom-section' : ''} ${options.summaryOnly ? 'summary-only-page' : ''}" id="page-${pageIndex + 1}">
+    <div class="invoice-page ${isCompact ? 'compact-mode' : ''} ${isLastPage || options.showBottom ? 'has-bottom-section' : ''} ${options.summaryOnly ? 'summary-only-page' : ''}" id="page-${pageIndex + 1}">
       ${headerHtml}
       ${tableHtml}
       ${bottomHtml}
@@ -766,29 +726,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
   `;
 }
 
-function estimateTermsLines(terms) {
-  return terms.reduce((sum, term) => sum + Math.max(1, Math.ceil(String(term).length / 78)), 0);
-}
-
-function paginateTerms(terms, maxLinesPerPage = 30) {
-  const pages = [];
-  let currentPage = [];
-  let currentLines = 0;
-  terms.forEach((term) => {
-    const lines = Math.max(1, Math.ceil(String(term).length / 78));
-    if (currentPage.length && currentLines + lines > maxLinesPerPage) {
-      pages.push(currentPage);
-      currentPage = [];
-      currentLines = 0;
-    }
-    currentPage.push(term);
-    currentLines += lines;
-  });
-  if (currentPage.length) pages.push(currentPage);
-  return pages;
-}
-
-function buildTermsContinuationPage(pageIndex, totalPages, terms) {
+function buildTermsContinuationPage(pageIndex, totalPages, terms, start = 1) {
   const docTitle = appState.docType || 'INVOICE';
   const docName = docTitle === 'INVOICE' ? 'Invoice' : (docTitle === 'QUOTE' ? 'Quote' : 'Quotation');
   return `
@@ -806,7 +744,7 @@ function buildTermsContinuationPage(pageIndex, totalPages, terms) {
       <main class="terms-sheet-body">
         <section class="terms-conditions-box terms-full-page-box">
           <div class="terms-header"><span>TERMS &amp; CONDITIONS</span></div>
-          <ol class="terms-list">
+          <ol class="terms-list" start="${start}">
             ${terms.map(term => `<li>${escapeHtml(term)}</li>`).join('')}
           </ol>
         </section>
@@ -825,6 +763,83 @@ function buildTermsContinuationPage(pageIndex, totalPages, terms) {
       </footer>
     </div>
   `;
+}
+
+// Measure at the document's A4 width, independently of preview zoom.
+function paginateInvoice(totals) {
+  const { subTotal, grandTotal, cgstAmount, sgstAmount, igstAmount, words } = totals;
+  const terms = appState.showTerms !== false && Array.isArray(appState.terms)
+    ? appState.terms.map(term => String(term).trim()).filter(Boolean) : [];
+  const items = appState.items.map((item, index) => ({ ...item, globalIndex: index + 1 }));
+  const measure = document.createElement('div');
+  measure.className = 'pagination-measure';
+  measure.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(measure);
+
+  const pageHtml = (index, count, rows, options = {}) => buildPageHtml(
+    index, count, rows, false, subTotal, grandTotal, cgstAmount, sgstAmount, igstAmount, words, options
+  );
+  const fits = html => {
+    measure.innerHTML = html;
+    return measure.firstElementChild.getBoundingClientRect().height <= 1120;
+  };
+  const maxFitting = (length, makeHtml) => {
+    let low = 0;
+    let high = length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (fits(makeHtml(mid))) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+
+  const pages = [];
+  let offset = 0;
+  try {
+    // Keep the summary with the last items whenever there is room.
+    while (true) {
+      const index = pages.length;
+      const remaining = items.slice(offset);
+      if (fits(pageHtml(index, 999, remaining, { showBottom: true, terms }))) {
+        pages.push({ items: remaining, summary: true, terms });
+        break;
+      }
+      if (remaining.length > 1) {
+        const carryCount = maxFitting(remaining.length - 1, n => pageHtml(index + 1, 999, remaining.slice(-n), {
+          showBottom: true, terms
+        }));
+        if (carryCount > 0) {
+          pages.push({ items: remaining.slice(0, -carryCount) });
+          offset += remaining.length - carryCount;
+          continue;
+        }
+      }
+      if (!remaining.length || fits(pageHtml(index, 999, remaining))) {
+        if (remaining.length) pages.push({ items: remaining });
+        const summaryIndex = pages.length;
+        const summaryOnly = summaryIndex > 0;
+        const termCount = maxFitting(terms.length, count => pageHtml(summaryIndex, 999, [], {
+          showBottom: true, summaryOnly, terms: terms.slice(0, count)
+        }));
+        pages.push({ items: [], summary: true, summaryOnly, terms: terms.slice(0, termCount) });
+        let start = termCount;
+        while (start < terms.length) {
+          const count = Math.max(1, maxFitting(terms.length - start, n =>
+            buildTermsContinuationPage(pages.length, 999, terms.slice(start, start + n), start + 1)));
+          pages.push({ termsContinuation: terms.slice(start, start + count), start: start + 1 });
+          start += count;
+        }
+        break;
+      }
+      const count = Math.max(1, maxFitting(remaining.length, n => pageHtml(index, 999, remaining.slice(0, n))));
+      pages.push({ items: remaining.slice(0, count) });
+      offset += count;
+    }
+    return pages;
+  } finally {
+    measure.remove();
+  }
 }
 
 // Render the entire multi-page preview
@@ -861,23 +876,7 @@ function updatePreview() {
   }
 
   // 2. Perform Dynamic Multi-Page Pagination
-  const isCompact = (appState.layoutDensity === 'compact');
-  const itemPages = paginateItems(appState.items, isCompact);
-  const terms = appState.showTerms !== false && Array.isArray(appState.terms)
-    ? appState.terms.map(term => String(term).trim()).filter(Boolean)
-    : [];
-  const termsLines = estimateTermsLines(terms);
-  const termsPages = termsLines > 34 ? paginateTerms(terms) : [];
-  const finalItemCount = itemPages.length ? itemPages[itemPages.length - 1].length : 0;
-  const finalPageHeaderHeight = itemPages.length <= 1 ? 210 : 78;
-  const estimatedFinalPageHeight = finalPageHeaderHeight + 110 + 50 + finalItemCount * (isCompact ? 34 : 43) + 270 + (termsPages.length ? 0 : termsLines * 15);
-  const moveSummaryToNewPage = termsPages.length > 0 || estimatedFinalPageHeight > 1080;
-  const pages = [...itemPages];
-  if (moveSummaryToNewPage) {
-    if (!appState.items.length) pages.pop();
-    termsPages.forEach(pageTerms => pages.push({ termsContinuation: pageTerms }));
-    pages.push([]);
-  }
+  const pages = paginateInvoice({ subTotal, grandTotal, cgstAmount, sgstAmount, igstAmount, words });
   const totalPages = pages.length;
 
   // Update Page Count Tag
@@ -893,10 +892,10 @@ function updatePreview() {
   pages.forEach((pageEntry, pageIndex) => {
     const isLastPage = (pageIndex === totalPages - 1);
     if (pageEntry && !Array.isArray(pageEntry) && pageEntry.termsContinuation) {
-      fullPagesHtml += buildTermsContinuationPage(pageIndex, totalPages, pageEntry.termsContinuation);
+      fullPagesHtml += buildTermsContinuationPage(pageIndex, totalPages, pageEntry.termsContinuation, pageEntry.start);
       return;
     }
-    const pageItems = pageEntry || [];
+    const pageItems = pageEntry.items;
     fullPagesHtml += buildPageHtml(
       pageIndex,
       totalPages,
@@ -909,8 +908,9 @@ function updatePreview() {
       igstAmount,
       words,
       {
-        summaryOnly: moveSummaryToNewPage && isLastPage,
-        omitTerms: termsPages.length > 0
+        summaryOnly: pageEntry.summaryOnly,
+        showBottom: pageEntry.summary,
+        terms: pageEntry.terms || []
       }
     );
   });
@@ -2344,6 +2344,8 @@ document.addEventListener('DOMContentLoaded', () => {
     syncFormValues();
     renderEditorItems();
     updatePreview();
+    if (document.fonts) document.fonts.ready.then(() => updatePreview());
+    window.addEventListener('beforeprint', () => updatePreview());
     if (new URLSearchParams(window.location.search).get('macInvoice') === '1') saveState();
   } catch (err) {
     console.error('Invoice app initialization failed:', err);

@@ -1176,6 +1176,22 @@ details[open] .chevron {
   print-color-adjust: exact;
 }
 
+.pagination-measure {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  width: 794px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pagination-measure .invoice-page {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  box-shadow: none;
+}
+
 /* 1. TOP HEADER (PAGE 1) */
 .invoice-header {
   background: linear-gradient(90deg, #024b86 0%, #0077b6 35%, #0096c7 70%, #00b4d8 100%);
@@ -1916,6 +1932,16 @@ details[open] .chevron {
   .invoice-page:last-child {
     page-break-after: auto !important;
     break-after: auto !important;
+  }
+
+  .pagination-measure .invoice-page {
+    width: 794px !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    break-after: auto !important;
+    page-break-after: auto !important;
   }
 }
 
