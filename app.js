@@ -797,7 +797,7 @@ function paginateInvoice(totals) {
   const pages = [];
   let offset = 0;
   try {
-    // Keep the summary with the last items whenever there is room.
+    // Fill each page with rows before considering a separate summary page.
     while (true) {
       const index = pages.length;
       const remaining = items.slice(offset);
@@ -806,18 +806,6 @@ function paginateInvoice(totals) {
         break;
       }
       if (!remaining.length || fits(pageHtml(index, 999, remaining))) {
-        // The items fit here, but the summary does not. Move only the rows
-        // needed to keep the summary with items on the next page.
-        if (remaining.length > 1) {
-          const carryCount = maxFitting(remaining.length - 1, n => pageHtml(index + 1, 999, remaining.slice(-n), {
-            showBottom: true, terms
-          }));
-          if (carryCount > 0) {
-            pages.push({ items: remaining.slice(0, -carryCount) });
-            offset += remaining.length - carryCount;
-            continue;
-          }
-        }
         if (remaining.length) pages.push({ items: remaining });
         const summaryIndex = pages.length;
         const summaryOnly = summaryIndex > 0;
