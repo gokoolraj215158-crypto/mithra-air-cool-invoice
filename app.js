@@ -908,6 +908,25 @@ function updatePreview() {
   container.innerHTML = fullPagesHtml;
 }
 
+// Print a standalone copy outside the scrolling editor and zoomed preview.
+function prepareInvoicePrint() {
+  updatePreview();
+  const preview = document.getElementById('invoicePagesContainer');
+  let printRoot = document.getElementById('invoicePrintRoot');
+  if (!printRoot) {
+    printRoot = document.createElement('div');
+    printRoot.id = 'invoicePrintRoot';
+    document.body.appendChild(printRoot);
+  }
+  printRoot.innerHTML = preview.innerHTML;
+  printRoot.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+}
+
+function printInvoice() {
+  prepareInvoicePrint();
+  window.print();
+}
+
 // ==========================================================================
 // ITEM ACTIONS
 // ==========================================================================
@@ -2007,7 +2026,7 @@ function bindFormInputs() {
 
   // Top Buttons
   document.getElementById('btnAddItem').addEventListener('click', addLineItem);
-  document.getElementById('btnPrintInvoice').addEventListener('click', () => window.print());
+  document.getElementById('btnPrintInvoice').addEventListener('click', printInvoice);
 
   // Save / Export File Button
   const btnSaveFile = document.getElementById('btnSaveFile');
@@ -2183,7 +2202,7 @@ function setupMobileNavigation() {
   tabBtnEdit.addEventListener('click', () => switchView('edit'));
   tabBtnPreview.addEventListener('click', () => switchView('preview'));
   if (btnFloatingPrint) {
-    btnFloatingPrint.addEventListener('click', () => window.print());
+    btnFloatingPrint.addEventListener('click', printInvoice);
   }
   if (btnFloatingBack) {
     btnFloatingBack.addEventListener('click', () => switchView('edit'));
@@ -2335,7 +2354,8 @@ document.addEventListener('DOMContentLoaded', () => {
     renderEditorItems();
     updatePreview();
     if (document.fonts) document.fonts.ready.then(() => updatePreview());
-    window.addEventListener('beforeprint', () => updatePreview());
+    window.addEventListener('beforeprint', prepareInvoicePrint);
+    window.addEventListener('afterprint', () => document.getElementById('invoicePrintRoot')?.remove());
     if (new URLSearchParams(window.location.search).get('macInvoice') === '1') saveState();
   } catch (err) {
     console.error('Invoice app initialization failed:', err);

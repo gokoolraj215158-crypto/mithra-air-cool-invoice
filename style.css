@@ -1881,6 +1881,10 @@ details[open] .chevron {
   margin: 0;
 }
 
+#invoicePrintRoot {
+  display: none;
+}
+
 @media print {
   html, body {
     background: #ffffff !important;
@@ -1892,6 +1896,7 @@ details[open] .chevron {
 
   /* Hide app sidebar, toolbars, mobile nav and controls completely */
   .mobile-nav-bar,
+  .app-layout,
   .sidebar,
   .preview-toolbar,
   .floating-mobile-actions,
@@ -1899,15 +1904,12 @@ details[open] .chevron {
     display: none !important;
   }
 
-  .preview-stage,
-  .preview-viewport,
-  .invoice-pages-container {
+  #invoicePrintRoot {
     display: block !important;
-    padding: 0 !important;
+    width: 210mm !important;
     margin: 0 !important;
-    background: none !important;
+    padding: 0 !important;
     overflow: visible !important;
-    transform: none !important;
   }
 
   .invoice-page {
