@@ -1279,6 +1279,20 @@ details[open] .chevron {
   text-transform: uppercase;
 }
 
+.proforma-header .invoice-title {
+  font-size: 25px;
+  letter-spacing: 1.5px;
+  text-align: right;
+}
+
+.proforma-header .header-brand {
+  min-width: 0;
+}
+
+.proforma-header .header-title-box {
+  flex-shrink: 0;
+}
+
 .header-wave {
   margin-top: 14px;
   margin-left: -38px;
