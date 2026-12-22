@@ -940,7 +940,28 @@ function prepareInvoicePrint() {
   printRoot.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
 }
 
+function invoicePdfName() {
+  const type = documentName(appState.docType).replace(/\s+/g, '_');
+  const client = String(appState.clientName || 'Customer').trim();
+  const number = String(appState.invoiceNo || '').trim();
+  return [type, client, number].filter(Boolean).join('_')
+    .replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/_+/g, '_').slice(0, 120);
+}
+
+let previousDocumentTitle = null;
+function restorePrintTitle() {
+  if (previousDocumentTitle !== null) document.title = previousDocumentTitle;
+  previousDocumentTitle = null;
+  document.getElementById('invoicePrintRoot')?.remove();
+}
+
 function printInvoice() {
+  const suggested = invoicePdfName();
+  const name = window.prompt('Enter a PDF filename', suggested);
+  if (name === null) return;
+  const cleanName = name.trim().replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]/g, '_') || suggested;
+  previousDocumentTitle = document.title;
+  document.title = cleanName;
   prepareInvoicePrint();
   window.print();
 }
@@ -1114,6 +1135,37 @@ function handleFiles(files) {
   };
 
   reader.readAsText(file);
+}
+
+async function receiveSharedDocument() {
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get('shared');
+  if (url.searchParams.has('shareError')) showToast('The shared file could not be received. Please use Upload PDF.', 'error');
+  if (!token) return;
+  try {
+    if (!/^[a-f0-9-]{36}$/i.test(token)) throw new Error('Invalid shared document reference.');
+    const cache = await caches.open('mithra-shared-documents-v1');
+    const key = new URL(`shared-document/${token}`, new URL('./', window.location.href));
+    const response = await cache.match(key.href);
+    if (!response) throw new Error('The shared document is no longer available.');
+    const name = decodeURIComponent(response.headers.get('X-File-Name') || 'Shared.pdf');
+    const file = new File([await response.blob()], name, { type: response.headers.get('Content-Type') || '' });
+    await cache.delete(key.href);
+    handleFiles([file]);
+  } catch (error) {
+    showToast(error.message || 'Unable to open shared document.', 'error');
+  } finally {
+    url.searchParams.delete('shared');
+    url.searchParams.delete('shareError');
+    window.history.replaceState(null, '', url.href);
+  }
+}
+
+function setupDocumentSharing() {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('./service-worker.js').catch(error => console.warn('Share registration failed:', error));
+  }
+  receiveSharedDocument();
 }
 
 function extractClientDetails(lines) {
@@ -2425,7 +2477,8 @@ document.addEventListener('DOMContentLoaded', () => {
     updatePreview();
     if (document.fonts) document.fonts.ready.then(() => updatePreview());
     window.addEventListener('beforeprint', prepareInvoicePrint);
-    window.addEventListener('afterprint', () => document.getElementById('invoicePrintRoot')?.remove());
+    window.addEventListener('afterprint', restorePrintTitle);
+    setupDocumentSharing();
     if (new URLSearchParams(window.location.search).get('macInvoice') === '1') saveState();
   } catch (err) {
     console.error('Invoice app initialization failed:', err);
