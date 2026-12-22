@@ -733,6 +733,34 @@ body {
   box-shadow: 0 2px 10px rgba(2, 132, 199, 0.45);
 }
 
+#docTypeSelector {
+  flex-wrap: wrap;
+}
+
+#proformaPaymentFields {
+  margin-top: 12px;
+}
+
+#proformaPaymentFields[hidden] {
+  display: none;
+}
+
+#proformaPaymentFields label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.proforma-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #0f172a;
+}
+
 /* GST Option Segmented Cards */
 .gst-toggle-group {
   display: flex;

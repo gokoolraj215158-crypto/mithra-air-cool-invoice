@@ -20,6 +20,8 @@ const DEFAULT_INVOICE_TERMS = [
 
 const SAMPLE_DATA = {
   docType: 'INVOICE', // 'INVOICE', 'QUOTATION', 'QUOTE'
+  advancePercent: 50,
+  paymentMethod: '',
   invoiceNo: 'MAC/11/25-26',
   invoiceDate: '2026-07-14',
   poNumber: '', // Optional Customer PO Number
@@ -82,6 +84,15 @@ let currentZoom = 1.0;
 
 // Mobile view state: 'edit' or 'preview'
 let mobileActiveView = 'edit';
+
+function documentName(type) {
+  return ({ INVOICE: 'Invoice', QUOTE: 'Quote', QUOTATION: 'Quotation', 'PROFORMA INVOICE': 'Proforma Invoice' })[type] || 'Invoice';
+}
+
+function normalizeDocumentType(value) {
+  const compact = String(value || '').toUpperCase().replace(/[^A-Z]/g, '');
+  return ({ INVOICE: 'INVOICE', QUOTE: 'QUOTE', QUOTATION: 'QUOTATION', PROFORMA: 'PROFORMA INVOICE', PROFORMAINVOICE: 'PROFORMA INVOICE' })[compact] || '';
+}
 
 // ==========================================================================
 // INDIAN NUMBER TO WORDS CONVERTER
@@ -378,7 +389,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
   const isCompact = (appState.layoutDensity === 'compact');
 
   const docTitle = appState.docType || 'INVOICE';
-  const docName = docTitle === 'INVOICE' ? 'Invoice' : (docTitle === 'QUOTE' ? 'Quote' : 'Quotation');
+  const docName = documentName(docTitle);
 
   // 1. Header (Full on Page 1, Continuation bar on Page 2+)
   let headerHtml = '';
@@ -668,6 +679,13 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
             <span class="grand-total-label">Grand Total</span>
             <span class="grand-total-val">${formatCurrency(grandTotal)}</span>
           </div>
+          ${docTitle === 'PROFORMA INVOICE' ? `
+            <div class="proforma-payment">
+              <strong>Advance requested (${Math.min(100, Math.max(0, Number(appState.advancePercent) || 0))}%)</strong>
+              <span>${formatCurrency(grandTotal * (Math.min(100, Math.max(0, Number(appState.advancePercent) || 0)) / 100))}</span>
+              ${appState.paymentMethod ? `<span>Payment method: ${escapeHtml(appState.paymentMethod)}</span>` : ''}
+            </div>
+          ` : ''}
 
           <!-- Authorized Signatory -->
           <div class="signatory-box">
@@ -728,7 +746,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
 
 function buildTermsContinuationPage(pageIndex, totalPages, terms, start = 1) {
   const docTitle = appState.docType || 'INVOICE';
-  const docName = docTitle === 'INVOICE' ? 'Invoice' : (docTitle === 'QUOTE' ? 'Quote' : 'Quotation');
+  const docName = documentName(docTitle);
   return `
     <div class="invoice-page terms-continuation-page" id="page-${pageIndex + 1}">
       <header class="continuation-header">
@@ -969,8 +987,7 @@ function removeLineItem(id) {
 function updateDocLabels() {
   const docTitle = appState.docType || 'INVOICE';
   const isInv = docTitle === 'INVOICE';
-  const isQuote = docTitle === 'QUOTE';
-  const docName = isInv ? 'Invoice' : (isQuote ? 'Quote' : 'Quotation');
+  const docName = documentName(docTitle);
 
   const sectionTitle = document.getElementById('sectionTitleDoc');
   if (sectionTitle) sectionTitle.textContent = `${docName} Details`;
@@ -987,7 +1004,12 @@ function updateDocLabels() {
   }
 
   const convertButton = document.getElementById('btnConvertQuoteToInvoice');
-  if (convertButton) convertButton.hidden = isInv;
+  if (convertButton) {
+    convertButton.hidden = isInv;
+    convertButton.textContent = docTitle === 'PROFORMA INVOICE' ? 'Convert to Invoice' : 'Convert Quote to Invoice';
+  }
+  const paymentFields = document.getElementById('proformaPaymentFields');
+  if (paymentFields) paymentFields.hidden = docTitle !== 'PROFORMA INVOICE';
 }
 
 function updateDateHint() {
@@ -1115,7 +1137,7 @@ function extractClientDetails(lines) {
     const line = String(rawLine || '').replace(/\s+/g, ' ').trim();
     if (!line) continue;
     const clientLine = line.replace(/\s+SUPPLY\s*:.+$/i, '').trim() || line;
-    const headerMatch = clientLine.match(/(?:I\s*N\s*V\s*O\s*I\s*C\s*E|INVOICE|Q\s*U\s*O\s*T\s*E(?:\s*A\s*T\s*I\s*O\s*N)?|QUOTATION|QUOTE|BILL|SOLD|SHIP)\s*T\s*O|(?:CLIENT|CUSTOMER|BUYER)\s+(?:DETAILS|INFORMATION|INFO)|BILLING\s+DETAILS/i);
+    const headerMatch = clientLine.match(/(?:P\s*R\s*O\s*F\s*O\s*R\s*M\s*A\s*I\s*N\s*V\s*O\s*I\s*C\s*E|I\s*N\s*V\s*O\s*I\s*C\s*E|INVOICE|Q\s*U\s*O\s*T\s*E(?:\s*A\s*T\s*I\s*O\s*N)?|QUOTATION|QUOTE|BILL|SOLD|SHIP)\s*T\s*O|(?:CLIENT|CUSTOMER|BUYER)\s+(?:DETAILS|INFORMATION|INFO)|BILLING\s+DETAILS/i);
     if (headerMatch) {
       inClientSection = true;
       const remainder = clientLine.slice(headerMatch.index + headerMatch[0].length).replace(/^[\s:.-]+/, '').trim();
@@ -1363,6 +1385,11 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
   const extractedTerms = [];
 
   const lineStrings = allLines.map(l => l.join(' '));
+  const headingText = lineStrings.slice(0, 20).join(' ').toUpperCase().replace(/[^A-Z]/g, '');
+  const isProforma = headingText.includes('PROFORMAINVOICE');
+  if (isProforma) docType = 'PROFORMA INVOICE';
+  let importedAdvancePercent = 0;
+  let importedPaymentMethod = '';
   const clientDetails = extractClientDetails(lineStrings);
   let inTermsSection = false;
 
@@ -1372,7 +1399,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
 
     // 1. Document Type (INVOICE, QUOTATION, QUOTE)
     const compactUpper = upper.replace(/[^A-Z0-9]/g, '');
-    if (idx < 20) {
+    if (idx < 20 && !isProforma) {
       if (/^(?:QUOTATION|QUOTATIONDETAILS|QUOTATIONNO)/.test(compactUpper)) {
         docType = 'QUOTATION';
       } else if (/^(?:QUOTE|QUOTEDETAILS|QUOTENO)/.test(compactUpper)) {
@@ -1383,7 +1410,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     }
 
     // 2. Document Number
-    const invMatch = line.match(/(?:Invoice|Quote|Quotation)\s*No\s*[.:]?\s*([A-Za-z0-9\/\s-]+?)(?=\s*GST|\s*Date|\s*State|\s*$)/i)
+    const invMatch = line.match(/(?:Proforma\s*Invoice|Invoice|Quote|Quotation)\s*No\s*[.:]?\s*([A-Za-z0-9\/\s-]+?)(?=\s*GST|\s*Date|\s*State|\s*$)/i)
       || line.match(/MAC\s*\/\s*\d+\s*\/\s*[\w-]+/i);
     if (invMatch && !invoiceNo) {
       invoiceNo = (invMatch[1] || invMatch[0]).replace(/\s+/g, '');
@@ -1406,6 +1433,13 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     // Supply state may appear inside or outside the customer block.
     const supplyMatch = line.match(/Supply\s*:\s*([^|\n]+)/i);
     if (supplyMatch) supplyState = supplyMatch[1].trim();
+
+    if (isProforma) {
+      const advance = line.match(/advance\s*(?:requested|payment|amount)?\s*\(?\s*(\d+(?:\.\d+)?)\s*%/i);
+      const method = line.match(/payment\s*method\s*[:.-]\s*(.+)/i);
+      if (advance) importedAdvancePercent = Math.min(100, Math.max(0, Number(advance[1])));
+      if (method) importedPaymentMethod = method[1].trim();
+    }
 
     // Terms & Conditions Detection in PDF
     const compactTermsHeading = upper.replace(/[^A-Z0-9]/g, '');
@@ -1495,6 +1529,10 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
 
   // Populate application state
   appState.docType = docType;
+  if (isProforma) {
+    appState.advancePercent = importedAdvancePercent;
+    appState.paymentMethod = importedPaymentMethod;
+  }
   if (invoiceNo) appState.invoiceNo = invoiceNo;
   appState.invoiceDate = invoiceDate;
   appState.poNumber = poNumber || '';
@@ -1551,12 +1589,18 @@ function loadInvoiceFromJson(jsonText, fileName) {
   }
 
   // Handle nested object wrappers if present (e.g. { invoice: { ... } })
-  const root = data.invoice || data.data || data;
+  const root = data.proforma || data.invoice || data.data || data;
 
   // 1. Document Type
-  const rawType = (root.docType || root.doc_type || root.type || '').toUpperCase();
-  if (['INVOICE', 'QUOTATION', 'QUOTE'].includes(rawType)) {
+  const rawType = normalizeDocumentType(root.docType || root.doc_type || root.type || (data.proforma ? 'PROFORMA INVOICE' : ''));
+  if (rawType) {
     appState.docType = rawType;
+  }
+  if (root.advancePercent !== undefined || root.advance_percent !== undefined) {
+    appState.advancePercent = Math.min(100, Math.max(0, Number(root.advancePercent ?? root.advance_percent) || 0));
+  }
+  if (root.paymentMethod !== undefined || root.payment_method !== undefined) {
+    appState.paymentMethod = String(root.paymentMethod ?? root.payment_method ?? '');
   }
 
   // 2. Document Number
@@ -1671,7 +1715,14 @@ function loadInvoiceFromCsv(csvText, fileName) {
     }
 
     if (!isItemSection) {
-      if (key.includes('invoice no') || key.includes('doc no') || key === 'number') {
+      if (key === 'doctype' || key === 'doc type' || key === 'document type' || key === 'type') {
+        const type = normalizeDocumentType(val);
+        if (type) appState.docType = type;
+      } else if (key === 'advance percent' || key === 'advance (%)') {
+        appState.advancePercent = Math.min(100, Math.max(0, Number(val) || 0));
+      } else if (key === 'payment method') {
+        appState.paymentMethod = val;
+      } else if (key.includes('invoice no') || key.includes('doc no') || key === 'number') {
         appState.invoiceNo = val;
       } else if (key.includes('po') || key.includes('purchase order')) {
         appState.poNumber = val;
@@ -1742,6 +1793,8 @@ function exportInvoiceToFile() {
     version: '1.0',
     exportDate: formatDateDisplay(new Date()),
     docType: appState.docType,
+    advancePercent: appState.advancePercent,
+    paymentMethod: appState.paymentMethod,
     invoiceNo: appState.invoiceNo,
     invoiceDate: appState.invoiceDate,
     formattedDate: formattedDate,
@@ -1780,6 +1833,18 @@ function exportInvoiceToFile() {
 // FORM SYNCHRONIZATION & EVENT BINDINGS
 // ==========================================================================
 function bindFormInputs() {
+  const advanceInput = document.getElementById('inputAdvancePercent');
+  const methodInput = document.getElementById('inputPaymentMethod');
+  if (advanceInput) advanceInput.addEventListener('input', () => {
+    appState.advancePercent = Math.min(100, Math.max(0, Number(advanceInput.value) || 0));
+    updatePreview();
+    saveState();
+  });
+  if (methodInput) methodInput.addEventListener('input', () => {
+    appState.paymentMethod = methodInput.value;
+    updatePreview();
+    saveState();
+  });
   // Document Type Selector (Invoice / Quotation / Quote)
   const docTypeBtns = document.querySelectorAll('#docTypeSelector button[data-doctype]');
   docTypeBtns.forEach(btn => {
@@ -1793,7 +1858,7 @@ function bindFormInputs() {
         appState.terms = [...DEFAULT_INVOICE_TERMS];
         const inputTermsText = document.getElementById('inputTermsText');
         if (inputTermsText) inputTermsText.value = appState.terms.join('\n');
-      } else if ((type === 'QUOTATION' || type === 'QUOTE') && JSON.stringify(appState.terms) === JSON.stringify(DEFAULT_INVOICE_TERMS)) {
+      } else if ((type === 'QUOTATION' || type === 'QUOTE' || type === 'PROFORMA INVOICE') && JSON.stringify(appState.terms) === JSON.stringify(DEFAULT_INVOICE_TERMS)) {
         appState.terms = [...DEFAULT_QUOTE_TERMS];
         const inputTermsText = document.getElementById('inputTermsText');
         if (inputTermsText) inputTermsText.value = appState.terms.join('\n');
@@ -2138,6 +2203,10 @@ function bindFormInputs() {
 
 function syncFormValues() {
   const docType = appState.docType || 'INVOICE';
+  const advanceInput = document.getElementById('inputAdvancePercent');
+  const methodInput = document.getElementById('inputPaymentMethod');
+  if (advanceInput) advanceInput.value = appState.advancePercent ?? 50;
+  if (methodInput) methodInput.value = appState.paymentMethod || '';
   const docTypeBtns = document.querySelectorAll('#docTypeSelector button[data-doctype]');
   docTypeBtns.forEach(b => b.classList.toggle('active', b.dataset.doctype === docType));
   updateDocLabels();
