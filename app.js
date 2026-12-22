@@ -91,7 +91,7 @@ function documentName(type) {
 
 function normalizeDocumentType(value) {
   const compact = String(value || '').toUpperCase().replace(/[^A-Z]/g, '');
-  return ({ INVOICE: 'INVOICE', QUOTE: 'QUOTE', QUOTATION: 'QUOTATION', PROFORMA: 'PROFORMA INVOICE', PROFORMAINVOICE: 'PROFORMA INVOICE' })[compact] || '';
+  return ({ INVOICE: 'INVOICE', QUOTE: 'QUOTATION', QUOTATION: 'QUOTATION', PROFORMA: 'PROFORMA INVOICE', PROFORMAINVOICE: 'PROFORMA INVOICE' })[compact] || '';
 }
 
 // ==========================================================================
@@ -395,7 +395,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
   let headerHtml = '';
   if (isFirstPage) {
     headerHtml = `
-      <header class="invoice-header">
+      <header class="invoice-header ${docTitle === 'PROFORMA INVOICE' ? 'proforma-header' : ''}">
         <div class="header-inner">
           <div class="header-brand">
             <div class="header-logo-container">
@@ -1403,7 +1403,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
       if (/^(?:QUOTATION|QUOTATIONDETAILS|QUOTATIONNO)/.test(compactUpper)) {
         docType = 'QUOTATION';
       } else if (/^(?:QUOTE|QUOTEDETAILS|QUOTENO)/.test(compactUpper)) {
-        docType = 'QUOTE';
+        docType = 'QUOTATION';
       } else if (/^(?:INVOICE|INVOICEDETAILS|INVOICENO)/.test(compactUpper)) {
         docType = 'INVOICE';
       }
@@ -2202,6 +2202,7 @@ function bindFormInputs() {
 }
 
 function syncFormValues() {
+  appState.docType = normalizeDocumentType(appState.docType) || 'INVOICE';
   const docType = appState.docType || 'INVOICE';
   const advanceInput = document.getElementById('inputAdvancePercent');
   const methodInput = document.getElementById('inputPaymentMethod');
