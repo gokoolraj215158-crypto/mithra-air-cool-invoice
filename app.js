@@ -22,6 +22,9 @@ const SAMPLE_DATA = {
   docType: 'INVOICE', // 'INVOICE', 'QUOTATION', 'QUOTE'
   advancePercent: 50,
   paymentMethod: '',
+  dcReason: '',
+  dcRecipientGstin: '',
+  dcCopy: 'ORIGINAL FOR CONSIGNEE',
   invoiceNo: 'MAC/11/25-26',
   invoiceDate: '2026-07-14',
   poNumber: '', // Optional Customer PO Number
@@ -86,12 +89,12 @@ let currentZoom = 1.0;
 let mobileActiveView = 'edit';
 
 function documentName(type) {
-  return ({ INVOICE: 'Invoice', QUOTE: 'Quote', QUOTATION: 'Quotation', 'PROFORMA INVOICE': 'Proforma Invoice' })[type] || 'Invoice';
+  return ({ INVOICE: 'Invoice', QUOTE: 'Quote', QUOTATION: 'Quotation', 'PROFORMA INVOICE': 'Proforma Invoice', 'DELIVERY CHALLAN': 'Delivery Challan' })[type] || 'Invoice';
 }
 
 function normalizeDocumentType(value) {
   const compact = String(value || '').toUpperCase().replace(/[^A-Z]/g, '');
-  return ({ INVOICE: 'INVOICE', QUOTE: 'QUOTATION', QUOTATION: 'QUOTATION', PROFORMA: 'PROFORMA INVOICE', PROFORMAINVOICE: 'PROFORMA INVOICE' })[compact] || '';
+  return ({ INVOICE: 'INVOICE', QUOTE: 'QUOTATION', QUOTATION: 'QUOTATION', PROFORMA: 'PROFORMA INVOICE', PROFORMAINVOICE: 'PROFORMA INVOICE', DC: 'DELIVERY CHALLAN', DELIVERYCHALLAN: 'DELIVERY CHALLAN' })[compact] || '';
 }
 
 // ==========================================================================
@@ -395,7 +398,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
   let headerHtml = '';
   if (isFirstPage) {
     headerHtml = `
-      <header class="invoice-header ${docTitle === 'PROFORMA INVOICE' ? 'proforma-header' : ''}">
+      <header class="invoice-header ${docTitle === 'PROFORMA INVOICE' || docTitle === 'DELIVERY CHALLAN' ? 'proforma-header' : ''}">
         <div class="header-inner">
           <div class="header-brand">
             <div class="header-logo-container">
@@ -487,10 +490,13 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
       <!-- INVOICE / QUOTE TO & PLACE OF SUPPLY -->
       <section class="invoice-to-section">
         <div class="client-details">
-          <span class="client-label">${escapeHtml(docTitle.split('').join(' '))} &nbsp; T O</span>
+          <span class="client-label">${docTitle === 'DELIVERY CHALLAN' ? 'CONSIGNEE' : `${escapeHtml(docTitle.split('').join(' '))} &nbsp; T O`}</span>
           <h3 class="client-name">${escapeHtml(appState.clientName || 'Valued Customer')}</h3>
           <p class="client-address-line">${escapeHtml(appState.clientAddress1 || '')}</p>
           <p class="client-address-line">${escapeHtml(appState.clientAddress2 || '')}</p>
+          ${docTitle === 'DELIVERY CHALLAN' && appState.dcRecipientGstin ? `<p class="client-address-line">GSTIN / UIN: ${escapeHtml(appState.dcRecipientGstin)}</p>` : ''}
+          ${docTitle === 'DELIVERY CHALLAN' && appState.dcReason ? `<p class="client-address-line">Reason for movement: ${escapeHtml(appState.dcReason)}</p>` : ''}
+          ${docTitle === 'DELIVERY CHALLAN' && appState.dcCopy ? `<p class="client-address-line">${escapeHtml(appState.dcCopy)}</p>` : ''}
         </div>
         <div class="supply-badge">
           <span class="target-icon">
@@ -613,7 +619,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
             <div class="words-value">${escapeHtml(words)}</div>
           </div>
 
-          <div class="bank-details-box">
+          ${docTitle !== 'DELIVERY CHALLAN' ? `<div class="bank-details-box">
             <div class="bank-header">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#0284c7" stroke-width="2">
                 <rect x="2" y="5" width="20" height="14" rx="2"/>
@@ -637,7 +643,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
               <span class="bank-label">Beneficiary</span>
               <span class="bank-val">${escapeHtml(appState.company.beneficiary)}</span>
             </div>
-          </div>
+          </div>` : ''}
 
           ${(() => {
             if (options.omitTerms) return '';
@@ -668,7 +674,7 @@ function buildPageHtml(pageIndex, totalPages, pageItems, isLastPage, subTotal, g
         <div class="bottom-right">
           <div class="calculations-box">
             <div class="calc-row">
-              <span class="calc-label">Sub &nbsp; Total</span>
+              <span class="calc-label">${docTitle === 'DELIVERY CHALLAN' ? 'Taxable Value' : 'Sub &nbsp; Total'}</span>
               <span class="calc-val">${formatCurrency(subTotal)}</span>
             </div>
             ${taxRowsHtml}
@@ -1031,6 +1037,9 @@ function updateDocLabels() {
   }
   const paymentFields = document.getElementById('proformaPaymentFields');
   if (paymentFields) paymentFields.hidden = docTitle !== 'PROFORMA INVOICE';
+  const dcFields = document.getElementById('dcFields');
+  if (dcFields) dcFields.hidden = docTitle !== 'DELIVERY CHALLAN';
+  if (convertButton && docTitle === 'DELIVERY CHALLAN') convertButton.hidden = true;
 }
 
 function updateDateHint() {
@@ -1189,7 +1198,7 @@ function extractClientDetails(lines) {
     const line = String(rawLine || '').replace(/\s+/g, ' ').trim();
     if (!line) continue;
     const clientLine = line.replace(/\s+SUPPLY\s*:.+$/i, '').trim() || line;
-    const headerMatch = clientLine.match(/(?:P\s*R\s*O\s*F\s*O\s*R\s*M\s*A\s*I\s*N\s*V\s*O\s*I\s*C\s*E|I\s*N\s*V\s*O\s*I\s*C\s*E|INVOICE|Q\s*U\s*O\s*T\s*E(?:\s*A\s*T\s*I\s*O\s*N)?|QUOTATION|QUOTE|BILL|SOLD|SHIP)\s*T\s*O|(?:CLIENT|CUSTOMER|BUYER)\s+(?:DETAILS|INFORMATION|INFO)|BILLING\s+DETAILS/i);
+    const headerMatch = clientLine.match(/(?:P\s*R\s*O\s*F\s*O\s*R\s*M\s*A\s*I\s*N\s*V\s*O\s*I\s*C\s*E|I\s*N\s*V\s*O\s*I\s*C\s*E|INVOICE|Q\s*U\s*O\s*T\s*E(?:\s*A\s*T\s*I\s*O\s*N)?|QUOTATION|QUOTE|BILL|SOLD|SHIP)\s*T\s*O|(?:CLIENT|CUSTOMER|BUYER|CONSIGNEE)\s+(?:DETAILS|INFORMATION|INFO)|BILLING\s+DETAILS|^CONSIGNEE\s*:?$/i);
     if (headerMatch) {
       inClientSection = true;
       const remainder = clientLine.slice(headerMatch.index + headerMatch[0].length).replace(/^[\s:.-]+/, '').trim();
@@ -1203,7 +1212,7 @@ function extractClientDetails(lines) {
       expectingAddressValue = false;
       continue;
     }
-    if (/^(?:SUPPLY|STATE\s+CODE|GST(?:IN|\s*NO)?|INVOICE\s+NO|QUOTE\s+NO|QUOTATION\s+NO|DATE|CUSTOMER\s+PO|PO\s+NO)\b/i.test(clientLine)) {
+    if (/^(?:SUPPLY|STATE\s+CODE|GST(?:IN|\s*NO)?|INVOICE\s+NO|QUOTE\s+NO|QUOTATION\s+NO|DATE|CUSTOMER\s+PO|PO\s+NO|REASON\s+FOR\s+MOVEMENT|CONSIGNEE\s+GSTIN|DUPLICATE\s+FOR|TRIPLICATE\s+FOR|ORIGINAL\s+FOR)\b/i.test(clientLine)) {
       expectingAddressValue = false;
       continue;
     }
@@ -1438,10 +1447,15 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
 
   const lineStrings = allLines.map(l => l.join(' '));
   const headingText = lineStrings.slice(0, 20).join(' ').toUpperCase().replace(/[^A-Z]/g, '');
-  const isProforma = headingText.includes('PROFORMAINVOICE');
+  const isDc = lineStrings.slice(0, 20).some(line => /^(?:DELIVERYCHALLAN|DC(?:NO|NUMBER|DETAILS|$))/.test(line.toUpperCase().replace(/[^A-Z0-9]/g, '')));
+  const isProforma = !isDc && headingText.includes('PROFORMAINVOICE');
+  if (isDc) docType = 'DELIVERY CHALLAN';
   if (isProforma) docType = 'PROFORMA INVOICE';
   let importedAdvancePercent = 0;
   let importedPaymentMethod = '';
+  let importedDcReason = '';
+  let importedDcGstin = '';
+  let importedDcCopy = 'ORIGINAL FOR CONSIGNEE';
   const clientDetails = extractClientDetails(lineStrings);
   let inTermsSection = false;
 
@@ -1451,7 +1465,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
 
     // 1. Document Type (INVOICE, QUOTATION, QUOTE)
     const compactUpper = upper.replace(/[^A-Z0-9]/g, '');
-    if (idx < 20 && !isProforma) {
+    if (idx < 20 && !isProforma && !isDc) {
       if (/^(?:QUOTATION|QUOTATIONDETAILS|QUOTATIONNO)/.test(compactUpper)) {
         docType = 'QUOTATION';
       } else if (/^(?:QUOTE|QUOTEDETAILS|QUOTENO)/.test(compactUpper)) {
@@ -1462,7 +1476,7 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
     }
 
     // 2. Document Number
-    const invMatch = line.match(/(?:Proforma\s*Invoice|Invoice|Quote|Quotation)\s*No\s*[.:]?\s*([A-Za-z0-9\/\s-]+?)(?=\s*GST|\s*Date|\s*State|\s*$)/i)
+    const invMatch = line.match(/(?:Delivery\s*Challan|Challan|DC|Proforma\s*Invoice|Invoice|Quote|Quotation)\s*No\s*[.:]?\s*([A-Za-z0-9\/\s-]+?)(?=\s*GST|\s*Date|\s*State|\s*$)/i)
       || line.match(/MAC\s*\/\s*\d+\s*\/\s*[\w-]+/i);
     if (invMatch && !invoiceNo) {
       invoiceNo = (invMatch[1] || invMatch[0]).replace(/\s+/g, '');
@@ -1491,6 +1505,15 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
       const method = line.match(/payment\s*method\s*[:.-]\s*(.+)/i);
       if (advance) importedAdvancePercent = Math.min(100, Math.max(0, Number(advance[1])));
       if (method) importedPaymentMethod = method[1].trim();
+    }
+    if (isDc) {
+      const reason = line.match(/(?:reason\s*for\s*movement|nature\s*of\s*movement)\s*[:.-]\s*(.+)/i);
+      const gstin = line.match(/(?:consignee|recipient|buyer|customer)\s*(?:GSTIN\s*\/\s*UIN|GSTIN|UIN)\s*[:.-]\s*([A-Z0-9]{15})/i)
+        || line.match(/^\s*(?:GSTIN\s*\/\s*UIN|GSTIN|UIN)\s*[:.-]\s*([A-Z0-9]{15})/i);
+      if (reason) importedDcReason = reason[1].trim();
+      if (gstin) importedDcGstin = gstin[1].toUpperCase();
+      if (/DUPLICATE FOR TRANSPORTER/i.test(line)) importedDcCopy = 'DUPLICATE FOR TRANSPORTER';
+      if (/TRIPLICATE FOR CONSIGNER/i.test(line)) importedDcCopy = 'TRIPLICATE FOR CONSIGNER';
     }
 
     // Terms & Conditions Detection in PDF
@@ -1581,6 +1604,11 @@ async function loadInvoiceFromPdf(arrayBuffer, fileName) {
 
   // Populate application state
   appState.docType = docType;
+  if (isDc) {
+    appState.dcReason = importedDcReason;
+    appState.dcRecipientGstin = importedDcGstin;
+    appState.dcCopy = importedDcCopy;
+  }
   if (isProforma) {
     appState.advancePercent = importedAdvancePercent;
     appState.paymentMethod = importedPaymentMethod;
@@ -1641,13 +1669,16 @@ function loadInvoiceFromJson(jsonText, fileName) {
   }
 
   // Handle nested object wrappers if present (e.g. { invoice: { ... } })
-  const root = data.proforma || data.invoice || data.data || data;
+  const root = data.dc || data.deliveryChallan || data.proforma || data.invoice || data.data || data;
 
   // 1. Document Type
-  const rawType = normalizeDocumentType(root.docType || root.doc_type || root.type || (data.proforma ? 'PROFORMA INVOICE' : ''));
+  const rawType = normalizeDocumentType(root.docType || root.doc_type || root.type || (data.dc || data.deliveryChallan ? 'DELIVERY CHALLAN' : data.proforma ? 'PROFORMA INVOICE' : ''));
   if (rawType) {
     appState.docType = rawType;
   }
+  if (root.dcReason !== undefined) appState.dcReason = String(root.dcReason);
+  if (root.dcRecipientGstin !== undefined) appState.dcRecipientGstin = String(root.dcRecipientGstin);
+  if (root.dcCopy !== undefined) appState.dcCopy = String(root.dcCopy);
   if (root.advancePercent !== undefined || root.advance_percent !== undefined) {
     appState.advancePercent = Math.min(100, Math.max(0, Number(root.advancePercent ?? root.advance_percent) || 0));
   }
@@ -1770,6 +1801,12 @@ function loadInvoiceFromCsv(csvText, fileName) {
       if (key === 'doctype' || key === 'doc type' || key === 'document type' || key === 'type') {
         const type = normalizeDocumentType(val);
         if (type) appState.docType = type;
+      } else if (key === 'reason for movement') {
+        appState.dcReason = val;
+      } else if (key === 'consignee gstin' || key === 'recipient gstin') {
+        appState.dcRecipientGstin = val.toUpperCase();
+      } else if (key === 'copy type') {
+        appState.dcCopy = val;
       } else if (key === 'advance percent' || key === 'advance (%)') {
         appState.advancePercent = Math.min(100, Math.max(0, Number(val) || 0));
       } else if (key === 'payment method') {
@@ -1845,6 +1882,9 @@ function exportInvoiceToFile() {
     version: '1.0',
     exportDate: formatDateDisplay(new Date()),
     docType: appState.docType,
+    dcReason: appState.dcReason,
+    dcRecipientGstin: appState.dcRecipientGstin,
+    dcCopy: appState.dcCopy,
     advancePercent: appState.advancePercent,
     paymentMethod: appState.paymentMethod,
     invoiceNo: appState.invoiceNo,
@@ -1885,6 +1925,14 @@ function exportInvoiceToFile() {
 // FORM SYNCHRONIZATION & EVENT BINDINGS
 // ==========================================================================
 function bindFormInputs() {
+  for (const [id, key] of [['inputDcReason', 'dcReason'], ['inputDcRecipientGstin', 'dcRecipientGstin'], ['inputDcCopy', 'dcCopy']]) {
+    const field = document.getElementById(id);
+    if (field) field.addEventListener('input', () => {
+      appState[key] = key === 'dcRecipientGstin' ? field.value.toUpperCase() : field.value;
+      updatePreview();
+      saveState();
+    });
+  }
   const advanceInput = document.getElementById('inputAdvancePercent');
   const methodInput = document.getElementById('inputPaymentMethod');
   if (advanceInput) advanceInput.addEventListener('input', () => {
@@ -1902,11 +1950,20 @@ function bindFormInputs() {
   docTypeBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const type = btn.dataset.doctype;
+      const previousType = appState.docType;
       appState.docType = type;
       docTypeBtns.forEach(b => b.classList.toggle('active', b.dataset.doctype === type));
 
       // Auto-switch terms preset if matching defaults
-      if (type === 'INVOICE' && JSON.stringify(appState.terms) === JSON.stringify(DEFAULT_QUOTE_TERMS)) {
+      if (type === 'DELIVERY CHALLAN' && [DEFAULT_INVOICE_TERMS, DEFAULT_QUOTE_TERMS].some(preset => JSON.stringify(appState.terms) === JSON.stringify(preset))) {
+        appState.terms = [];
+        const inputTermsText = document.getElementById('inputTermsText');
+        if (inputTermsText) inputTermsText.value = '';
+      } else if (previousType === 'DELIVERY CHALLAN' && !appState.terms.length && type !== 'DELIVERY CHALLAN') {
+        appState.terms = [...(type === 'INVOICE' ? DEFAULT_INVOICE_TERMS : DEFAULT_QUOTE_TERMS)];
+        const inputTermsText = document.getElementById('inputTermsText');
+        if (inputTermsText) inputTermsText.value = appState.terms.join('\n');
+      } else if (type === 'INVOICE' && JSON.stringify(appState.terms) === JSON.stringify(DEFAULT_QUOTE_TERMS)) {
         appState.terms = [...DEFAULT_INVOICE_TERMS];
         const inputTermsText = document.getElementById('inputTermsText');
         if (inputTermsText) inputTermsText.value = appState.terms.join('\n');
@@ -2255,6 +2312,12 @@ function bindFormInputs() {
 
 function syncFormValues() {
   appState.docType = normalizeDocumentType(appState.docType) || 'INVOICE';
+  const dcReason = document.getElementById('inputDcReason');
+  const dcGstin = document.getElementById('inputDcRecipientGstin');
+  const dcCopy = document.getElementById('inputDcCopy');
+  if (dcReason) dcReason.value = appState.dcReason || '';
+  if (dcGstin) dcGstin.value = appState.dcRecipientGstin || '';
+  if (dcCopy) dcCopy.value = appState.dcCopy || 'ORIGINAL FOR CONSIGNEE';
   const docType = appState.docType || 'INVOICE';
   const advanceInput = document.getElementById('inputAdvancePercent');
   const methodInput = document.getElementById('inputPaymentMethod');
