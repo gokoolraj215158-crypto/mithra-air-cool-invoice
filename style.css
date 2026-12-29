@@ -745,6 +745,14 @@ body {
   display: none;
 }
 
+#dcFields {
+  margin-top: 12px;
+}
+
+#dcFields[hidden] {
+  display: none;
+}
+
 #proformaPaymentFields label {
   display: flex;
   flex-direction: column;

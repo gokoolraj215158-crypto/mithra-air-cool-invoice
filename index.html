@@ -132,6 +132,19 @@
                 <button type="button" class="pill-btn active" data-doctype="INVOICE">INVOICE</button>
                 <button type="button" class="pill-btn" data-doctype="QUOTATION">QUOTATION</button>
                 <button type="button" class="pill-btn" data-doctype="PROFORMA INVOICE">PROFORMA INVOICE</button>
+                <button type="button" class="pill-btn" data-doctype="DELIVERY CHALLAN">DELIVERY CHALLAN (DC)</button>
+              </div>
+              <div id="dcFields" class="form-grid" hidden>
+                <p class="section-hint">Enter goods descriptions, HSN codes, quantities and taxable values below. Select the applicable GST treatment.</p>
+                <div class="form-group"><label for="inputDcReason">Reason for movement</label>
+                  <input id="inputDcReason" type="text" placeholder="e.g. Job work, repair or return">
+                </div>
+                <div class="form-group"><label for="inputDcRecipientGstin">Consignee GSTIN / UIN (if applicable)</label>
+                  <input id="inputDcRecipientGstin" type="text" placeholder="Recipient GSTIN or UIN">
+                </div>
+                <div class="form-group"><label for="inputDcCopy">Copy type</label>
+                  <select id="inputDcCopy"><option>ORIGINAL FOR CONSIGNEE</option><option>DUPLICATE FOR TRANSPORTER</option><option>TRIPLICATE FOR CONSIGNER</option></select>
+                </div>
               </div>
               <div id="proformaPaymentFields" class="form-grid grid-2" hidden>
                 <div class="form-group"><label for="inputAdvancePercent">Advance requested (%)</label>
